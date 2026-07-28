@@ -3,7 +3,9 @@ import React, { useEffect, useState } from 'react'
 export default function ThemeToggle() {
   const [theme, setTheme] = useState(() => {
     try {
-      return localStorage.getItem('theme') || 'light'
+      const saved = localStorage.getItem('theme')
+      if (saved) return saved
+      return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
     } catch (e) {
       return 'light'
     }
@@ -12,19 +14,27 @@ export default function ThemeToggle() {
   useEffect(() => {
     const root = document.documentElement
     const body = document.body
-    if (theme === 'dark') {
-      root.classList.add('dark')
-      body.classList.add('dark')
-      root.style.colorScheme = 'dark'
-    } else {
-      root.classList.remove('dark')
-      body.classList.remove('dark')
-      root.style.colorScheme = 'light'
-    }
+    const isDark = theme === 'dark'
+    root.classList.toggle('dark', isDark)
+    body.classList.toggle('dark', isDark)
+    root.dataset.theme = theme
+    body.dataset.theme = theme
     try { localStorage.setItem('theme', theme) } catch (e) {}
+    try {
+      // Apply color-scheme for form controls and browser UI
+      root.style.colorScheme = isDark ? 'dark' : 'light'
+      body.style.colorScheme = isDark ? 'dark' : 'light'
+    } catch (e) {}
   }, [theme])
 
   const toggle = () => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))
+
+  // Notify the app (MUI theme provider or other listeners) when theme changes.
+  useEffect(() => {
+    try {
+      window.dispatchEvent(new CustomEvent('app-theme-changed', { detail: theme }))
+    } catch (e) {}
+  }, [theme])
 
   return (
     <button

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
+import { Paper } from '@mui/material'
 import { useStore } from '../store'
 import { attachBarcodeListener } from '../barcode/scanner'
 
@@ -172,7 +173,7 @@ export default function Inventory() {
 
   return (
     <div className="space-y-6">
-      <section className="rounded-[32px] border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800 dark:bg-slate-950">
+      <Paper component="section" elevation={1} sx={{ borderRadius: 4, p: 6, backgroundColor: 'background.paper', color: 'text.primary' }}>
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
             <p className="text-sm uppercase tracking-[0.28em] text-slate-500 dark:text-slate-400">Inventory dashboard</p>
@@ -180,24 +181,24 @@ export default function Inventory() {
             <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600 dark:text-slate-300">A refreshed inventory experience for managing products, stock and categories with a modern light/dark layout.</p>
           </div>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            <div className="rounded-3xl border border-slate-200 bg-slate-50 p-4 text-center dark:border-slate-800 dark:bg-slate-900">
+            <Paper elevation={0} sx={{ borderRadius: 3, border: '1px solid', borderColor: 'divider', backgroundColor: 'background.paper', p: 4, textAlign: 'center' }}>
               <p className="text-sm uppercase tracking-[0.28em] text-slate-500 dark:text-slate-400">Total items</p>
               <p className="mt-3 text-3xl font-semibold text-slate-900 dark:text-white">{products.length}</p>
-            </div>
-            <div className="rounded-3xl border border-slate-200 bg-slate-50 p-4 text-center dark:border-slate-800 dark:bg-slate-900">
+            </Paper>
+            <Paper elevation={0} sx={{ borderRadius: 3, border: '1px solid', borderColor: 'divider', backgroundColor: 'background.paper', p: 4, textAlign: 'center' }}>
               <p className="text-sm uppercase tracking-[0.28em] text-slate-500 dark:text-slate-400">Low stock</p>
               <p className="mt-3 text-3xl font-semibold text-amber-700 dark:text-amber-300">{lowStockProducts.length}</p>
-            </div>
-            <div className="rounded-3xl border border-slate-200 bg-slate-50 p-4 text-center dark:border-slate-800 dark:bg-slate-900">
+            </Paper>
+            <Paper elevation={0} sx={{ borderRadius: 3, border: '1px solid', borderColor: 'divider', backgroundColor: 'background.paper', p: 4, textAlign: 'center' }}>
               <p className="text-sm uppercase tracking-[0.28em] text-slate-500 dark:text-slate-400">Search result</p>
               <p className="mt-3 text-3xl font-semibold text-slate-900 dark:text-white">{filteredProducts.length}</p>
-            </div>
+            </Paper>
           </div>
         </div>
-      </section>
+      </Paper>
 
       <div className="grid gap-6 xl:grid-cols-[1.5fr_0.9fr]">
-        <section className="rounded-[32px] border border-slate-200 bg-white p-4 shadow-xl dark:border-slate-800 dark:bg-slate-950">
+        <Paper elevation={1} sx={{ borderRadius: 4, p: 4, backgroundColor: 'background.paper', color: 'text.primary', border: '1px solid', borderColor: 'divider' }}>
           <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
             <div>
               <h2 className="text-xl font-semibold text-slate-900 dark:text-white">Product catalog</h2>
@@ -214,7 +215,7 @@ export default function Inventory() {
             </div>
           </div>
 
-          <div className="mt-5 overflow-hidden rounded-[28px] border border-slate-200 dark:border-slate-800">
+          <Paper elevation={0} sx={{ mt: 5, overflow: 'hidden', borderRadius: 3, border: '1px solid', borderColor: 'divider', backgroundColor: 'background.default' }}>
             <table className="min-w-full border-separate border-spacing-0 text-left text-sm text-slate-700 dark:text-slate-300">
               <thead className="bg-slate-100 dark:bg-slate-900">
                 <tr>
@@ -251,11 +252,11 @@ export default function Inventory() {
                 ))}
               </tbody>
             </table>
-          </div>
-        </section>
+          </Paper>
+        </Paper>
 
         <aside className="space-y-6">
-          <div className="rounded-[32px] border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800 dark:bg-slate-950">
+          <Paper elevation={1} sx={{ borderRadius: 4, p: 6, backgroundColor: 'background.paper', color: 'text.primary' }}>
             <div className="flex items-center justify-between gap-4">
               <div>
                 <p className="text-sm font-semibold uppercase tracking-[0.28em] text-slate-500 dark:text-slate-400">Quick editor</p>
@@ -265,6 +266,9 @@ export default function Inventory() {
             </div>
 
             <form onSubmit={handleSubmit} className="mt-5 grid gap-3">
+              <div className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600 dark:bg-slate-900 dark:text-slate-300">
+                <strong>Field guide:</strong> <span className="block mt-1">"Cost price" = purchase cost per unit. "Selling price" = display/sales price. "Tax %" = percent tax applied to item. "Reorder level" = threshold to flag low stock.</span>
+              </div>
               <input name="name" placeholder="Product name" value={form.name} onChange={handleChange} required className="rounded-3xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-900 outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100" />
               <input name="barcode" placeholder="Barcode" value={form.barcode} onChange={handleChange} className="rounded-3xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-900 outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100" />
               <input name="sku" placeholder="SKU" value={form.sku} onChange={handleChange} className="rounded-3xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-900 outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100" />
@@ -274,24 +278,38 @@ export default function Inventory() {
                   <option key={category.id} value={category.id}>{category.name}</option>
                 ))}
               </select>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <input name="size" placeholder="Size" value={form.size} onChange={handleChange} className="rounded-3xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-900 outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100" />
-                <input name="color" placeholder="Color" value={form.color} onChange={handleChange} className="rounded-3xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-900 outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100" />
+              <div>
+                <div className="mb-2 text-xs text-slate-500 dark:text-slate-400">Size / Color</div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <input name="size" placeholder="Size (eg. M, L, 32)" value={form.size} onChange={handleChange} className="rounded-3xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-900 outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100" />
+                  <div className="relative">
+                    <input name="color" placeholder="Color (name or #hex)" value={form.color} onChange={handleChange} className="w-full rounded-3xl border border-slate-200 bg-slate-50 px-4 py-3 pr-12 text-sm text-slate-900 outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100" />
+                    <div className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 h-6 w-6 rounded-full border border-slate-300" style={{ background: form.color || 'transparent' }} />
+                  </div>
+                </div>
               </div>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <input type="number" name="cost_price" placeholder="Cost price" value={form.cost_price} onChange={handleChange} className="rounded-3xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-900 outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100" />
-                <input type="number" name="selling_price" placeholder="Selling price" value={form.selling_price} onChange={handleChange} className="rounded-3xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-900 outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100" />
+
+              <div>
+                <div className="mt-3 mb-2 text-xs text-slate-500 dark:text-slate-400">Cost / Selling price</div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <input type="number" name="cost_price" placeholder="Cost price" value={form.cost_price} onChange={handleChange} className="rounded-3xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-900 outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100" />
+                  <input type="number" name="selling_price" placeholder="Selling price" value={form.selling_price} onChange={handleChange} className="rounded-3xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-900 outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100" />
+                </div>
               </div>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <input type="number" name="tax_rate" placeholder="Tax %" value={form.tax_rate} onChange={handleChange} className="rounded-3xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-900 outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100" />
-                <input type="number" name="reorder_level" placeholder="Reorder level" value={form.reorder_level} onChange={handleChange} className="rounded-3xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-900 outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100" />
+
+              <div>
+                <div className="mt-3 mb-2 text-xs text-slate-500 dark:text-slate-400">Tax % / Reorder level</div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <input type="number" name="tax_rate" placeholder="Tax %" value={form.tax_rate} onChange={handleChange} className="rounded-3xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-900 outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100" />
+                  <input type="number" name="reorder_level" placeholder="Reorder level" value={form.reorder_level} onChange={handleChange} className="rounded-3xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-900 outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100" />
+                </div>
               </div>
               <button type="submit" className="rounded-3xl bg-emerald-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-emerald-700">{editing ? 'Update Product' : 'Add Product'}</button>
               {editing && <button type="button" onClick={resetForm} className="rounded-3xl border border-slate-300 px-4 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-900">Cancel</button>}
             </form>
-          </div>
+          </Paper>
 
-          <div className="rounded-[32px] border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800 dark:bg-slate-950">
+          <Paper elevation={1} sx={{ borderRadius: 4, p: 6, backgroundColor: 'background.paper', color: 'text.primary' }}>
             <div className="flex flex-col gap-4">
               <div>
                 <p className="text-sm uppercase tracking-[0.28em] text-slate-500 dark:text-slate-400">Stock control</p>
@@ -312,9 +330,9 @@ export default function Inventory() {
                 <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">Pick a row in the table to bring it into the editor.</p>
               </div>
             </div>
-          </div>
+          </Paper>
 
-          <div className="rounded-[32px] border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800 dark:bg-slate-950">
+          <Paper elevation={1} sx={{ borderRadius: 4, p: 6, backgroundColor: 'background.paper', border: '1px solid', borderColor: 'divider' }}>
             <div className="flex items-center justify-between gap-3">
               <div>
                 <p className="text-sm uppercase tracking-[0.28em] text-slate-500 dark:text-slate-400">Categories</p>
@@ -330,7 +348,7 @@ export default function Inventory() {
                 <span key={category.id} className="rounded-full border border-slate-200 bg-slate-100 px-4 py-2 text-sm text-slate-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200">{category.name}</span>
               ))}
             </div>
-          </div>
+          </Paper>
         </aside>
       </div>
     </div>

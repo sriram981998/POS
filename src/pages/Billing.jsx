@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react'
+import { Paper } from '@mui/material'
 import { useStore } from '../store'
 import { attachBarcodeListener } from '../barcode/scanner'
 import { getInvoiceModel } from '../printing/templateModel'
@@ -125,10 +126,16 @@ export default function Billing() {
         };
         const model = getInvoiceModel(fullInvoice, settings);
         
-        if (settings.printerType === 'thermal') {
-          await printInvoiceThermal(model);
-        } else {
-          await printInvoiceNormal(model);
+        try {
+          if (settings.printerType === 'thermal') {
+            await printInvoiceThermal(model);
+          } else {
+            await printInvoiceNormal(model);
+          }
+          setFeedback(`Invoice ${invoiceId} created and printed (${settings.printerType || 'normal'}).`)
+        } catch (printErr) {
+          console.error('Print failed', printErr)
+          setFeedback(`Invoice ${invoiceId} created. Print failed: ${printErr?.message || 'unknown error'}`)
         }
 
         setPaymentMode('cash')
@@ -181,7 +188,7 @@ export default function Billing() {
       </div>
 
       <div className="grid gap-6 xl:grid-cols-[1fr_0.95fr]">
-        <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+        <Paper elevation={1} sx={{ p: 4 }}>
           <div className="mb-3 flex items-center justify-between">
             <h3 className="text-lg font-semibold">Products</h3>
             <input
@@ -222,9 +229,9 @@ export default function Billing() {
               )
             })}
           </div>
-        </div>
+        </Paper>
 
-        <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm flex flex-col">
+        <Paper elevation={1} sx={{ p: 4, display: 'flex', flexDirection: 'column' }}>
           <div className="mb-4 flex items-center justify-between">
             <h3 className="text-lg font-semibold">Current bill</h3>
             <div className="text-sm text-gray-500">Items: {totalItems}</div>
@@ -349,7 +356,7 @@ export default function Billing() {
               </button>
             )}
           </div>
-        </div>
+        </Paper>
       </div>
     </div>
   )

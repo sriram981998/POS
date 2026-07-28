@@ -4,6 +4,54 @@
   color-scheme: light;
 }
 
+/* Ensure dark color-scheme is applied when dark mode is active. */
+html.dark, :root[data-theme='dark'], body.dark, body[data-theme='dark'] {
+  color-scheme: dark;
+}
+
+/* Ensure light Tailwind utility classes render dark panels correctly. */
+.dark .bg-white,
+.dark .bg-gray-50,
+.dark .bg-slate-50,
+.dark .bg-slate-100,
+.dark .bg-slate-200,
+.dark .bg-emerald-50,
+.dark .bg-indigo-50,
+.dark .bg-gray-100,
+.dark .bg-slate-950,
+.dark .bg-white\/5 {
+  background-color: #081226 !important;
+}
+
+.dark .border-gray-200,
+.dark .border-gray-300,
+.dark .border-gray-100,
+.dark .border-slate-200,
+.dark .border-slate-300,
+.dark .border-slate-100 {
+  border-color: rgba(148,163,184,0.24) !important;
+}
+
+.dark .text-gray-900,
+.dark .text-slate-900,
+.dark .text-gray-700,
+.dark .text-slate-600,
+.dark .text-gray-500,
+.dark .text-slate-700,
+.dark .text-slate-600,
+.dark .text-slate-500 {
+  color: #cbd5e1 !important;
+}
+
+.dark .text-gray-500 {
+  color: #94a3b8 !important;
+}
+
+/* Ensure headings that use Tailwind's light color still show in dark mode. */
+.dark .text-slate-900 {
+  color: #ffffff !important;
+}
+
 html, body, #root {
   min-height: 100%;
 }
@@ -16,9 +64,14 @@ body {
   color: #0f172a;
 }
 
-.dark body {
+html.dark body,
+body.dark {
   background: #020617;
   color: #f8fafc;
+}
+
+* {
+  box-sizing: border-box;
 }
 
 * {

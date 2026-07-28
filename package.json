@@ -11,6 +11,10 @@
     "start": "npm run electron:dev"
   },
   "dependencies": {
+    "@emotion/react": "^11.13.3",
+    "@emotion/styled": "^11.13.3",
+    "@mui/icons-material": "^5.16.5",
+    "@mui/material": "^5.16.5",
     "bwip-js": "^4.11.2",
     "date-fns": "^4.4.0",
     "dotenv": "^17.4.2",

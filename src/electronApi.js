@@ -149,10 +149,49 @@ const api = (() => {
           return { success: true }
         },
         exportDatabase: async () => {
-          return { success: true, filePath: 'mock-backup.json' }
+          const payload = {
+            products: state.products,
+            categories: state.categories,
+            discounts: state.discounts,
+            users: state.users.map(({ password, ...rest }) => rest),
+            activityLog: state.activityLog,
+            settings: state.settings,
+          }
+          const filename = `pos-backup-${new Date().toISOString().replace(/[:.]/g, '-')}.json`
+          const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })
+          const url = URL.createObjectURL(blob)
+          const anchor = document.createElement('a')
+          anchor.href = url
+          anchor.download = filename
+          document.body.appendChild(anchor)
+          anchor.click()
+          anchor.remove()
+          URL.revokeObjectURL(url)
+          return { success: true, filePath: filename }
         },
-        exportSalesReport: async () => {
-          return { success: true, filePath: 'mock-sales-report.csv' }
+        exportSalesReport: async ({ startDate, endDate, dateRange } = {}) => {
+          const rows = state.activityLog
+            .filter((entry) => entry.action.toLowerCase().includes('invoice'))
+            .map((entry) => ({
+              date: entry.timestamp.split('T')[0],
+              revenue: 0,
+              total_discount: 0,
+              total_tax: 0,
+              invoices_count: 1,
+            }))
+          const headers = ['Date', 'Revenue', 'Discount', 'Tax', 'Invoices Count']
+          const csv = [headers.join(',')].concat(rows.map((r) => [r.date, r.revenue, r.total_discount, r.total_tax, r.invoices_count].join(',')).join('\n'))
+          const filename = `sales-report-${dateRange || 'custom'}-${new Date().toISOString().replace(/[:.]/g, '-')}.csv`
+          const blob = new Blob([csv.join('\n')], { type: 'text/csv;charset=utf-8;' })
+          const url = URL.createObjectURL(blob)
+          const anchor = document.createElement('a')
+          anchor.href = url
+          anchor.download = filename
+          document.body.appendChild(anchor)
+          anchor.click()
+          anchor.remove()
+          URL.revokeObjectURL(url)
+          return { success: true, filePath: filename }
         },
         getDiscounts: async () => state.discounts.map((discount) => ({ ...discount })),
         addDiscount: async (discount) => {
