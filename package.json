@@ -1,0 +1,36 @@
+{
+  "name": "clothes-shop-pos",
+  "version": "0.1.0",
+  "description": "Offline desktop POS application for a single clothing shop",
+  "main": "electron/main.js",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "electron:dev": "concurrently \"npm run dev\" \"wait-on http://localhost:5173 && electron .\"",
+    "electron:build": "electron-builder",
+    "start": "npm run electron:dev"
+  },
+  "dependencies": {
+    "bwip-js": "^4.11.2",
+    "date-fns": "^4.4.0",
+    "dotenv": "^17.4.2",
+    "electron": "^30.0.0",
+    "lucide-react": "^1.27.0",
+    "pg": "^8.22.0",
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0",
+    "react-router-dom": "^6.16.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.3",
+    "@vitejs/plugin-react": "^4.2.1",
+    "autoprefixer": "^10.5.4",
+    "concurrently": "^8.2.2",
+    "electron-builder": "^26.15.3",
+    "postcss": "^8.5.23",
+    "tailwindcss": "^4.3.3",
+    "vite": "^5.2.0",
+    "wait-on": "^7.2.0",
+    "zustand": "^4.5.0"
+  }
+}

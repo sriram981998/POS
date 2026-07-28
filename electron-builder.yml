@@ -1,0 +1,8 @@
+appId: com.example.clothesshop
+productName: Clothes Shop POS
+directories:
+  buildResources: build
+files:
+  - dist/**
+  - electron/**
+  - src/db/**

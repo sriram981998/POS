@@ -1,0 +1,87 @@
+export async function printInvoiceNormal(invoiceModel) {
+  // Generate HTML for A4/A5 normal print
+  const html = `
+    <html>
+      <head>
+        <title>Invoice ${invoiceModel.invoiceNo}</title>
+        <style>
+          body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; padding: 40px; color: #333; }
+          .header { text-align: center; margin-bottom: 30px; }
+          .header h1 { margin: 0; font-size: 24px; color: #111; }
+          .header p { margin: 4px 0; color: #555; font-size: 14px; }
+          .details { display: flex; justify-content: space-between; margin-bottom: 30px; font-size: 14px; border-bottom: 2px solid #eee; padding-bottom: 20px; }
+          table { width: 100%; border-collapse: collapse; margin-bottom: 30px; }
+          th, td { padding: 12px; text-align: left; border-bottom: 1px solid #ddd; }
+          th { background: #f9f9f9; font-weight: 600; }
+          .text-right { text-align: right; }
+          .totals { width: 300px; margin-left: auto; }
+          .totals-row { display: flex; justify-content: space-between; padding: 8px 0; font-size: 14px; }
+          .totals-row.bold { font-weight: bold; font-size: 18px; border-top: 2px solid #333; padding-top: 12px; }
+        </style>
+      </head>
+      <body>
+        <div class="header">
+          <h1>${invoiceModel.shopName}</h1>
+          <p>${invoiceModel.shopAddress}</p>
+          <p>Ph: ${invoiceModel.shopPhone} ${invoiceModel.gstin ? `| GSTIN: ${invoiceModel.gstin}` : ''}</p>
+        </div>
+        
+        <div class="details">
+          <div>
+            <p><strong>Billed To:</strong> ${invoiceModel.customerName}</p>
+            ${invoiceModel.customerPhone ? `<p>Phone: ${invoiceModel.customerPhone}</p>` : ''}
+          </div>
+          <div class="text-right">
+            <p><strong>Invoice No:</strong> ${invoiceModel.invoiceNo}</p>
+            <p><strong>Date:</strong> ${invoiceModel.date}</p>
+            <p><strong>Cashier:</strong> ${invoiceModel.createdBy}</p>
+          </div>
+        </div>
+
+        <table>
+          <thead>
+            <tr>
+              <th>Item</th>
+              <th class="text-right">Qty</th>
+              <th class="text-right">Price</th>
+              <th class="text-right">Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${invoiceModel.items.map(item => `
+              <tr>
+                <td>${item.name}</td>
+                <td class="text-right">${item.qty}</td>
+                <td class="text-right">₹${item.price.toFixed(2)}</td>
+                <td class="text-right">₹${item.total.toFixed(2)}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+
+        <div class="totals">
+          <div class="totals-row">
+            <span>Subtotal</span>
+            <span>₹${invoiceModel.subtotal.toFixed(2)}</span>
+          </div>
+          <div class="totals-row">
+            <span>Discount</span>
+            <span>-₹${invoiceModel.discount.toFixed(2)}</span>
+          </div>
+          <div class="totals-row">
+            <span>Tax</span>
+            <span>₹${invoiceModel.tax.toFixed(2)}</span>
+          </div>
+          <div class="totals-row bold">
+            <span>Total (${invoiceModel.paymentMode.toUpperCase()})</span>
+            <span>₹${invoiceModel.total.toFixed(2)}</span>
+          </div>
+        </div>
+      </body>
+    </html>
+  `;
+  
+  // Call Electron IPC to print this HTML
+  const { default: api } = await import('../electronApi')
+  await api.printDocument({ html, printerType: 'normal' })
+}
