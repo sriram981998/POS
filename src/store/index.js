@@ -105,12 +105,8 @@ export const useStore = create(devtools((set, get) => ({
     if (!cart.length) return null
 
     const subtotal = cart.reduce((sum, item) => sum + item.product.selling_price * item.quantity, 0)
-    const tax = cart.reduce(
-      (sum, item) => sum + (item.product.selling_price * item.quantity * (item.product.tax_rate || 0)) / 100,
-      0
-    )
     const discount = paymentInfo.discount || 0
-    const total = subtotal + tax - discount
+    const total = subtotal - discount
 
     // Pass cart lines directly — the main process reads product.id and quantity
     const invoice = {
@@ -120,7 +116,6 @@ export const useStore = create(devtools((set, get) => ({
       created_by: currentUser?.name || 'System',
       subtotal,
       discount,
-      tax,
       total,
       items: cart, // raw cart lines: [{ product: {...}, quantity }]
     }

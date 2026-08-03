@@ -1,5 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { Paper } from '@mui/material'
+import { 
+  Box, Card, CardContent, Typography, TextField, MenuItem, 
+  Button, Table, TableBody, TableCell, TableContainer, 
+  TableHead, TableRow, Chip, IconButton, Grid, Divider, Alert
+} from '@mui/material'
+import { Delete as DeleteIcon, ShoppingCart, PointOfSale, Search, AddShoppingCart } from '@mui/icons-material'
 import { useStore } from '../store'
 import { attachBarcodeListener } from '../barcode/scanner'
 import { getInvoiceModel } from '../printing/templateModel'
@@ -9,24 +14,20 @@ import api from '../electronApi'
 
 export default function Billing() {
   const {
-    products,
-    loadProducts,
-    cart,
-    addToCart,
-    removeFromCart,
-    updateCartQuantity,
-    checkout,
-    clearCart,
-    discounts,
-    loadDiscounts,
+    products, loadProducts,
+    cart, addToCart, removeFromCart, updateCartQuantity, checkout, clearCart,
+    discounts, loadDiscounts,
     settings
   } = useStore()
+
   const [search, setSearch] = useState('')
   const [paymentMode, setPaymentMode] = useState('cash')
   const [customerName, setCustomerName] = useState('')
   const [customerPhone, setCustomerPhone] = useState('')
   const [selectedDiscountId, setSelectedDiscountId] = useState('')
+  const [customDiscount, setCustomDiscount] = useState('')
   const [feedback, setFeedback] = useState('Scan a barcode or search for an item to begin billing.')
+  const [feedbackSeverity, setFeedbackSeverity] = useState('info')
 
   useEffect(() => {
     loadProducts()
@@ -38,6 +39,7 @@ export default function Billing() {
         handleAddToCart(product, 1)
       } else {
         setFeedback('Scanned barcode was not found in inventory.')
+        setFeedbackSeverity('error')
       }
     })
 
@@ -57,22 +59,22 @@ export default function Billing() {
   }, [products, search])
 
   const subtotal = cart.reduce((sum, line) => sum + line.product.selling_price * line.quantity, 0)
-  const tax = cart.reduce(
-    (sum, line) => sum + (line.product.selling_price * line.quantity * (line.product.tax_rate || 0)) / 100,
-    0
-  )
   
   let discountAmount = 0;
-  const activeDiscount = discounts.find(d => d.id === Number(selectedDiscountId));
-  if (activeDiscount && subtotal >= (activeDiscount.min_subtotal || 0)) {
-    if (activeDiscount.type === 'PERCENT') {
-      discountAmount = (subtotal * activeDiscount.amount) / 100;
-    } else {
-      discountAmount = activeDiscount.amount;
+  if (selectedDiscountId === 'custom') {
+    discountAmount = Number(customDiscount) || 0;
+  } else {
+    const activeDiscount = discounts.find(d => d.id === Number(selectedDiscountId));
+    if (activeDiscount && subtotal >= (activeDiscount.min_subtotal || 0)) {
+      if (activeDiscount.type === 'PERCENT') {
+        discountAmount = (subtotal * activeDiscount.amount) / 100;
+      } else {
+        discountAmount = activeDiscount.amount;
+      }
     }
   }
   
-  const total = subtotal + tax - discountAmount
+  const total = subtotal - discountAmount
   const totalItems = cart.reduce((sum, line) => sum + line.quantity, 0)
 
   const handleAddToCart = (product, quantity = 1) => {
@@ -81,11 +83,13 @@ export default function Billing() {
 
     if (availableStock <= 0 || currentInCart + quantity > availableStock) {
       setFeedback(`${product.name} is out of stock.`)
+      setFeedbackSeverity('warning')
       return
     }
 
     addToCart(product, quantity)
     setFeedback(`Added ${product.name} to the bill.`)
+    setFeedbackSeverity('success')
   }
 
   const handleQuantityChange = (productId, qty) => {
@@ -115,36 +119,40 @@ export default function Billing() {
       const invoiceId = await checkout(invoiceData)
       if (invoiceId) {
         setFeedback(`Invoice ${invoiceId} created successfully. Printing...`)
+        setFeedbackSeverity('info')
         
         const fullInvoice = {
           id: invoiceId,
           ...invoiceData,
           items: invoiceItems,
           subtotal,
-          tax,
           total,
         };
         const model = getInvoiceModel(fullInvoice, settings);
         
         try {
           if (settings.printerType === 'thermal') {
-            await printInvoiceThermal(model);
+            await printInvoiceThermal(model, settings);
           } else {
-            await printInvoiceNormal(model);
+            await printInvoiceNormal(model, settings);
           }
           setFeedback(`Invoice ${invoiceId} created and printed (${settings.printerType || 'normal'}).`)
+          setFeedbackSeverity('success')
         } catch (printErr) {
           console.error('Print failed', printErr)
           setFeedback(`Invoice ${invoiceId} created. Print failed: ${printErr?.message || 'unknown error'}`)
+          setFeedbackSeverity('warning')
         }
 
         setPaymentMode('cash')
         setCustomerName('')
         setCustomerPhone('')
         setSelectedDiscountId('')
+        setCustomDiscount('')
       }
     } catch (error) {
       setFeedback(error.message || 'Checkout failed.')
+      setFeedbackSeverity('error')
     }
   }
 
@@ -156,6 +164,7 @@ export default function Billing() {
     window.localStorage.setItem('savedCart', JSON.stringify(saved))
     clearCart()
     setFeedback('Bill held. You can resume it later.')
+    setFeedbackSeverity('info')
   }
 
   const handleResumeBill = () => {
@@ -170,194 +179,243 @@ export default function Billing() {
       })
       window.localStorage.removeItem('savedCart')
       setFeedback('Resumed saved bill.')
+      setFeedbackSeverity('success')
     }
   }
 
   const savedCartExists = Boolean(window.localStorage.getItem('savedCart'))
 
   return (
-    <div className="p-4 space-y-6">
-      <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
-        <div>
-          <h2 className="text-2xl font-bold">Billing & Checkout</h2>
-          <p className="text-sm text-gray-600">Fast barcode-driven billing with stock-aware checkout.</p>
-        </div>
-        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-700">
-          {feedback}
-        </div>
-      </div>
+    <Box sx={{ p: 2 }}>
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', mb: 3, gap: 2 }}>
+        <Box>
+          <Typography variant="h4" component="h2" gutterBottom>Billing & Checkout</Typography>
+          <Typography variant="body2" color="text.secondary">
+            Fast barcode-driven billing with stock-aware checkout.
+          </Typography>
+        </Box>
+        {feedback && (
+          <Alert severity={feedbackSeverity} sx={{ minWidth: 300, borderRadius: 2 }}>
+            {feedback}
+          </Alert>
+        )}
+      </Box>
 
-      <div className="grid gap-6 xl:grid-cols-[1fr_0.95fr]">
-        <Paper elevation={1} sx={{ p: 4 }}>
-          <div className="mb-3 flex items-center justify-between">
-            <h3 className="text-lg font-semibold">Products</h3>
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search by name, SKU or barcode"
-              className="w-72 rounded border border-gray-300 px-3 py-2 text-sm"
-            />
-          </div>
-
-          <div className="grid gap-3 max-h-[600px] overflow-y-auto pr-2">
-            {filteredProducts.map((product) => {
-              const isOutOfStock = Number(product.stock_quantity || 0) <= 0
-              return (
-                <div key={product.id} className="flex items-center justify-between rounded-lg border border-gray-200 p-3">
-                  <div>
-                    <p className="font-medium">{product.name}</p>
-                    <p className="text-sm text-gray-500">
-                      SKU {product.sku || '—'} • Stock {product.stock_quantity ?? 0}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <span
-                      className={`rounded-full px-2 py-1 text-xs font-medium ${
-                        isOutOfStock ? 'bg-red-100 text-red-700' : 'bg-emerald-100 text-emerald-700'
-                      }`}
+      <Grid container spacing={4}>
+        {/* Products Column */}
+        <Grid item xs={12} xl={6}>
+          <Card elevation={0} sx={{ border: '1px solid', borderColor: 'divider', height: '100%', display: 'flex', flexDirection: 'column' }}>
+            <CardContent sx={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
+              <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
+                <Typography variant="h6">Products</Typography>
+                <TextField
+                  size="small"
+                  placeholder="Search by name, SKU or barcode"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  InputProps={{ startAdornment: <Search color="action" sx={{ mr: 1 }} /> }}
+                  sx={{ width: 300 }}
+                />
+              </Box>
+              
+              <Box sx={{ flex: 1, overflowY: 'auto', maxHeight: 600, pr: 1 }}>
+                {filteredProducts.map((product) => {
+                  const isOutOfStock = Number(product.stock_quantity || 0) <= 0;
+                  return (
+                    <Box 
+                      key={product.id} 
+                      sx={{ 
+                        display: 'flex', justifyContent: 'space-between', alignItems: 'center', 
+                        p: 2, mb: 1.5, borderRadius: 2, border: '1px solid', borderColor: 'divider',
+                        transition: 'all 0.2s',
+                        '&:hover': { bgcolor: 'action.hover' }
+                      }}
                     >
-                      {isOutOfStock ? 'Out of stock' : 'Available'}
-                    </span>
-                    <button
-                      className="rounded bg-indigo-600 px-3 py-2 text-sm text-white hover:bg-indigo-700"
-                      onClick={() => handleAddToCart(product, 1)}
-                    >
-                      Add
-                    </button>
-                  </div>
-                </div>
-              )
-            })}
-          </div>
-        </Paper>
+                      <Box>
+                        <Typography variant="subtitle1" fontWeight={600}>{product.name}</Typography>
+                        <Typography variant="body2" color="text.secondary">
+                          SKU {product.sku || '—'} • Stock {product.stock_quantity ?? 0}
+                        </Typography>
+                      </Box>
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+                        <Chip 
+                          label={isOutOfStock ? 'Out of stock' : 'Available'} 
+                          color={isOutOfStock ? 'error' : 'success'} 
+                          size="small" 
+                          variant="outlined" 
+                        />
+                        <Button 
+                          variant="contained" 
+                          startIcon={<AddShoppingCart />} 
+                          onClick={() => handleAddToCart(product, 1)}
+                          disabled={isOutOfStock}
+                          size="small"
+                        >
+                          Add
+                        </Button>
+                      </Box>
+                    </Box>
+                  )
+                })}
+              </Box>
+            </CardContent>
+          </Card>
+        </Grid>
 
-        <Paper elevation={1} sx={{ p: 4, display: 'flex', flexDirection: 'column' }}>
-          <div className="mb-4 flex items-center justify-between">
-            <h3 className="text-lg font-semibold">Current bill</h3>
-            <div className="text-sm text-gray-500">Items: {totalItems}</div>
-          </div>
+        {/* Current Bill Column */}
+        <Grid item xs={12} xl={6}>
+          <Card elevation={0} sx={{ border: '1px solid', borderColor: 'divider', height: '100%', display: 'flex', flexDirection: 'column' }}>
+            <CardContent sx={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
+              <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
+                <Typography variant="h6">Current Bill</Typography>
+                <Chip icon={<ShoppingCart />} label={`${totalItems} Items`} color="primary" variant="outlined" />
+              </Box>
 
-          <div className="mb-4 grid gap-3 sm:grid-cols-2">
-            <input
-              value={customerName}
-              onChange={(e) => setCustomerName(e.target.value)}
-              placeholder="Customer Name"
-              className="rounded border border-gray-300 px-3 py-2 text-sm"
-            />
-            <input
-              value={customerPhone}
-              onChange={(e) => setCustomerPhone(e.target.value)}
-              placeholder="Customer Phone"
-              className="rounded border border-gray-300 px-3 py-2 text-sm"
-            />
-            <select
-              value={paymentMode}
-              onChange={(e) => setPaymentMode(e.target.value)}
-              className="rounded border border-gray-300 px-3 py-2 text-sm"
-            >
-              <option value="cash">Cash</option>
-              <option value="card">Card</option>
-              <option value="upi">UPI</option>
-            </select>
-            <select
-              value={selectedDiscountId}
-              onChange={(e) => setSelectedDiscountId(e.target.value)}
-              className="rounded border border-gray-300 px-3 py-2 text-sm"
-            >
-              <option value="">No Discount</option>
-              {discounts.filter(d => d.active).map(d => (
-                <option key={d.id} value={d.id}>
-                  {d.name} ({d.type === 'PERCENT' ? `${d.amount}%` : `₹${d.amount}`})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="overflow-hidden rounded-lg border border-gray-200 flex-1">
-            <table className="min-w-full text-sm">
-              <thead className="bg-gray-100 text-left">
-                <tr>
-                  <th className="p-2">Item</th>
-                  <th className="p-2">Qty</th>
-                  <th className="p-2">Price</th>
-                  <th className="p-2">Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {cart.map((line) => (
-                  <tr key={line.product.id} className="border-t border-gray-200">
-                    <td className="p-2 font-medium">{line.product.name}</td>
-                    <td className="p-2">
-                      <input
-                        type="number"
-                        min="1"
-                        value={line.quantity}
-                        onChange={(e) => handleQuantityChange(line.product.id, e.target.value)}
-                        className="w-16 rounded border border-gray-300 px-2 py-1 text-center"
+              <Grid container spacing={2} sx={{ mb: 3 }}>
+                <Grid item xs={12} sm={6}>
+                  <TextField fullWidth size="small" label="Customer Name" value={customerName} onChange={(e) => setCustomerName(e.target.value)} />
+                </Grid>
+                <Grid item xs={12} sm={6}>
+                  <TextField fullWidth size="small" label="Customer Phone" value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} />
+                </Grid>
+                <Grid item xs={12} sm={6}>
+                  <TextField fullWidth select size="small" label="Payment Mode" value={paymentMode} onChange={(e) => setPaymentMode(e.target.value)}>
+                    <MenuItem value="cash">Cash</MenuItem>
+                    <MenuItem value="card">Card</MenuItem>
+                    <MenuItem value="upi">UPI</MenuItem>
+                  </TextField>
+                </Grid>
+                <Grid item xs={12} sm={6}>
+                  <Box sx={{ display: 'flex', gap: 1 }}>
+                    <TextField fullWidth select size="small" label="Discount" value={selectedDiscountId} onChange={(e) => setSelectedDiscountId(e.target.value)}>
+                      <MenuItem value="">No Discount</MenuItem>
+                      <MenuItem value="custom">Custom (₹)</MenuItem>
+                      {discounts.filter(d => d.active).map(d => (
+                        <MenuItem key={d.id} value={d.id}>
+                          {d.name} ({d.type === 'PERCENT' ? `${d.amount}%` : `₹${d.amount}`})
+                        </MenuItem>
+                      ))}
+                    </TextField>
+                    {selectedDiscountId === 'custom' && (
+                      <TextField 
+                        size="small" 
+                        type="number" 
+                        label="Amount" 
+                        value={customDiscount} 
+                        onChange={(e) => setCustomDiscount(e.target.value)} 
+                        sx={{ width: 140 }}
+                        inputProps={{ min: 0 }}
                       />
-                    </td>
-                    <td className="p-2">₹{(line.product.selling_price * line.quantity).toFixed(2)}</td>
-                    <td className="p-2">
-                      <button
-                        className="rounded bg-red-100 text-red-600 px-2 py-1 text-xs font-semibold hover:bg-red-200"
-                        onClick={() => removeFromCart(line.product.id)}
-                      >
-                        Remove
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                    )}
+                  </Box>
+                </Grid>
+              </Grid>
 
-          <div className="mt-4 rounded-lg bg-gray-50 p-4 text-sm">
-            <div className="flex items-center justify-between mb-1">
-              <span className="text-gray-600">Subtotal</span>
-              <span className="font-medium">₹{subtotal.toFixed(2)}</span>
-            </div>
-            <div className="flex items-center justify-between mb-1">
-              <span className="text-gray-600">Tax</span>
-              <span className="font-medium">₹{tax.toFixed(2)}</span>
-            </div>
-            {discountAmount > 0 && (
-              <div className="flex items-center justify-between mb-1 text-green-600">
-                <span>Discount ({activeDiscount?.name})</span>
-                <span>-₹{discountAmount.toFixed(2)}</span>
-              </div>
-            )}
-            <div className="mt-3 flex items-center justify-between border-t border-gray-200 pt-3 text-lg font-bold text-gray-900">
-              <span>Total</span>
-              <span>₹{total.toFixed(2)}</span>
-            </div>
-          </div>
+              <TableContainer sx={{ flex: 1, border: '1px solid', borderColor: 'divider', borderRadius: 2, mb: 3, maxHeight: 400 }}>
+                <Table stickyHeader size="small">
+                  <TableHead>
+                    <TableRow>
+                      <TableCell>Item</TableCell>
+                      <TableCell align="center">Qty</TableCell>
+                      <TableCell align="right">Price</TableCell>
+                      <TableCell align="center">Action</TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {cart.map((line) => (
+                      <TableRow key={line.product.id}>
+                        <TableCell>
+                          <Typography variant="body2" fontWeight={500}>{line.product.name}</Typography>
+                        </TableCell>
+                        <TableCell align="center">
+                          <TextField 
+                            type="number" 
+                            size="small" 
+                            inputProps={{ min: 1, style: { textAlign: 'center', padding: '4px' } }}
+                            value={line.quantity}
+                            onChange={(e) => handleQuantityChange(line.product.id, e.target.value)}
+                            sx={{ width: 60 }}
+                          />
+                        </TableCell>
+                        <TableCell align="right">
+                          ₹{(line.product.selling_price * line.quantity).toFixed(2)}
+                        </TableCell>
+                        <TableCell align="center">
+                          <IconButton color="error" size="small" onClick={() => removeFromCart(line.product.id)}>
+                            <DeleteIcon fontSize="small" />
+                          </IconButton>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                    {cart.length === 0 && (
+                      <TableRow>
+                        <TableCell colSpan={4} align="center" sx={{ py: 4, color: 'text.secondary' }}>
+                          No items added yet.
+                        </TableCell>
+                      </TableRow>
+                    )}
+                  </TableBody>
+                </Table>
+              </TableContainer>
 
-          <div className="mt-4 flex space-x-2">
-            <button
-              onClick={handleCheckout}
-              disabled={cart.length === 0}
-              className="flex-1 rounded-lg bg-indigo-600 px-4 py-3 text-white font-semibold shadow hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              Checkout & Print
-            </button>
-            <button
-              onClick={handleHoldBill}
-              disabled={cart.length === 0}
-              className="rounded-lg border border-gray-300 bg-white px-4 py-3 text-gray-700 font-semibold hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              Hold
-            </button>
-            {savedCartExists && (
-              <button
-                onClick={handleResumeBill}
-                className="rounded-lg bg-emerald-600 px-4 py-3 text-white font-semibold hover:bg-emerald-700"
-              >
-                Resume
-              </button>
-            )}
-          </div>
-        </Paper>
-      </div>
-    </div>
+              <Box sx={{ bgcolor: 'background.default', p: 3, borderRadius: 2, border: '1px solid', borderColor: 'divider' }}>
+                <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 1 }}>
+                  <Typography color="text.secondary">Subtotal</Typography>
+                  <Typography fontWeight={500}>₹{subtotal.toFixed(2)}</Typography>
+                </Box>
+                {discountAmount > 0 && (
+                  <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 1 }}>
+                    <Typography color="success.main">
+                      Discount {selectedDiscountId === 'custom' ? '(Custom)' : `(${discounts.find(d => d.id === Number(selectedDiscountId))?.name})`}
+                    </Typography>
+                    <Typography color="success.main">-₹{discountAmount.toFixed(2)}</Typography>
+                  </Box>
+                )}
+                <Divider sx={{ my: 2 }} />
+                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <Typography variant="h6">Total</Typography>
+                  <Typography variant="h5" color="primary.main" fontWeight={700}>₹{total.toFixed(2)}</Typography>
+                </Box>
+              </Box>
+
+              <Box sx={{ display: 'flex', gap: 2, mt: 3 }}>
+                <Button 
+                  variant="contained" 
+                  color="primary" 
+                  size="large" 
+                  fullWidth 
+                  startIcon={<PointOfSale />}
+                  onClick={handleCheckout} 
+                  disabled={cart.length === 0}
+                >
+                  Checkout & Print
+                </Button>
+                <Button 
+                  variant="outlined" 
+                  size="large"
+                  onClick={handleHoldBill} 
+                  disabled={cart.length === 0}
+                  sx={{ minWidth: 120 }}
+                >
+                  Hold
+                </Button>
+                {savedCartExists && (
+                  <Button 
+                    variant="contained" 
+                    color="secondary"
+                    size="large"
+                    onClick={handleResumeBill} 
+                    sx={{ minWidth: 120 }}
+                  >
+                    Resume
+                  </Button>
+                )}
+              </Box>
+
+            </CardContent>
+          </Card>
+        </Grid>
+      </Grid>
+    </Box>
   )
 }

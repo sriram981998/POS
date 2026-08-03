@@ -5,12 +5,15 @@
   "main": "electron/main.js",
   "scripts": {
     "dev": "vite",
+    "serve-backend": "node server.js",
+    "dev-browser": "concurrently \"npm run serve-backend\" \"npm run dev\"",
     "build": "vite build",
     "electron:dev": "concurrently \"npm run dev\" \"wait-on http://localhost:5173 && electron .\"",
     "electron:build": "electron-builder",
     "start": "npm run electron:dev"
   },
   "dependencies": {
+    "express": "^4.18.2",
     "@emotion/react": "^11.13.3",
     "@emotion/styled": "^11.13.3",
     "@mui/icons-material": "^5.16.5",

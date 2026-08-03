@@ -1,5 +1,5 @@
 // Barcode scanner listener – for HID keyboard‑emulating scanners.
-// In the UI, attach an onKeyDown handler to capture rapid barcode input.
+// Listens globally for rapid keydown sequences ending with Enter.
 
 export function attachBarcodeListener(inputCallback) {
   let buffer = '';
@@ -11,16 +11,25 @@ export function attachBarcodeListener(inputCallback) {
   };
 
   const handler = (e) => {
-    // Most scanners end with an Enter key (keyCode 13)
-    if (e.keyCode === 13) {
-      if (buffer) {
+    // Ignore events fired while the user is typing in an input/textarea/select
+    const tag = e.target?.tagName?.toLowerCase();
+    if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+
+    // Most scanners end with an Enter key
+    if (e.key === 'Enter') {
+      if (buffer.length > 0) {
         inputCallback(buffer);
         reset();
       }
-    } else {
+      return;
+    }
+
+    // Only accumulate printable single characters — ignore Shift, Control, etc.
+    if (e.key.length === 1) {
       buffer += e.key;
       clearTimeout(timeout);
-      timeout = setTimeout(reset, 500); // reset if pause >500 ms
+      // Real HID scanners complete a full barcode in <100 ms; reset quickly.
+      timeout = setTimeout(reset, 100);
     }
   };
 

@@ -50,15 +50,15 @@ function Sidebar() {
     >
       <Toolbar sx={{ px: 3, py: 2 }}>
         <Box>
-          <Typography variant="h6" sx={{ color: '#fff', fontWeight: 700 }}>
+          <Typography variant="h6" sx={{ color: theme => theme.palette.mode === 'dark' ? '#fff' : 'text.primary', fontWeight: 700 }}>
             Clothes Shop
           </Typography>
-          <Typography variant="body2" sx={{ color: 'rgba(255,255,255,0.7)' }}>
+          <Typography variant="body2" sx={{ color: theme => theme.palette.mode === 'dark' ? 'rgba(255,255,255,0.7)' : 'text.secondary' }}>
             POS Dashboard
           </Typography>
         </Box>
       </Toolbar>
-      <Divider sx={{ borderColor: 'rgba(255,255,255,0.12)' }} />
+      <Divider sx={{ borderColor: theme => theme.palette.mode === 'dark' ? 'rgba(255,255,255,0.12)' : 'divider' }} />
       <List sx={{ px: 1, py: 1 }}>
         {navItems.map((item) => {
           const isActive = location.pathname === item.path;
@@ -72,13 +72,13 @@ function Sidebar() {
               sx={(theme) => ({
                 mb: 1,
                 borderRadius: 2,
-                color: '#fff',
+                color: theme.palette.mode === 'dark' ? '#fff' : 'text.primary',
                 '&.Mui-selected': {
                   backgroundColor: theme.palette.action.selected,
                 },
               })}
             >
-              <ListItemIcon sx={{ color: '#fff' }}>
+              <ListItemIcon sx={{ color: theme => theme.palette.mode === 'dark' ? '#fff' : 'text.primary' }}>
                 <ItemIcon />
               </ListItemIcon>
               <ListItemText primary={item.name} />
@@ -89,12 +89,12 @@ function Sidebar() {
       <Box sx={{ flexGrow: 1 }} />
       <Box sx={{ p: 3 }}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 2 }}>
-          <Avatar sx={{ bgcolor: '#6366f1' }}>{currentUser?.name?.charAt(0) || 'U'}</Avatar>
+          <Avatar sx={{ bgcolor: theme => theme.palette.mode === 'dark' ? '#6366f1' : 'primary.main' }}>{currentUser?.name?.charAt(0) || 'U'}</Avatar>
           <Box>
-            <Typography variant="body2" sx={{ color: '#fff', fontWeight: 600 }}>
+            <Typography variant="body2" sx={{ color: theme => theme.palette.mode === 'dark' ? '#fff' : 'text.primary', fontWeight: 600 }}>
               {currentUser?.name || 'Guest'}
             </Typography>
-            <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.7)' }}>
+            <Typography variant="caption" sx={{ color: theme => theme.palette.mode === 'dark' ? 'rgba(255,255,255,0.7)' : 'text.secondary' }}>
               {currentUser?.role || 'User'}
             </Typography>
           </Box>
@@ -104,12 +104,13 @@ function Sidebar() {
           fullWidth
           startIcon={<Logout />}
           onClick={logout}
-          sx={{
+          sx={(theme) => ({
             textTransform: 'none',
-            bgcolor: '#fff',
-            color: '#0f172a',
-            '&:hover': { bgcolor: '#f8fafc' },
-          }}
+            bgcolor: theme.palette.mode === 'dark' ? '#fff' : 'grey.200',
+            color: theme.palette.mode === 'dark' ? '#0f172a' : 'text.primary',
+            '&:hover': { bgcolor: theme.palette.mode === 'dark' ? '#f8fafc' : 'grey.300' },
+            boxShadow: 'none',
+          })}
         >
           Sign Out
         </Button>
@@ -170,8 +171,8 @@ function MainLayout({ children }) {
 function UnauthorizedView() {
   return (
     <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: 'calc(100vh - 64px)', px: 3 }}>
-      <Box sx={{ borderRadius: 4, border: '1px solid rgba(226, 232, 240, 1)', bgcolor: '#fff', p: 6, textAlign: 'center', boxShadow: '0 10px 30px rgba(15, 23, 42, 0.08)' }}>
-        <Box sx={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 72, height: 72, borderRadius: '50%', bgcolor: '#fee2e2', color: '#b91c1c', mb: 3 }}>
+      <Box sx={(theme) => ({ borderRadius: 4, border: `1px solid ${theme.palette.divider}`, bgcolor: 'background.paper', p: 6, textAlign: 'center', boxShadow: '0 10px 30px rgba(15, 23, 42, 0.08)' })}>
+        <Box sx={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 72, height: 72, borderRadius: '50%', bgcolor: 'error.light', color: 'error.dark', mb: 3 }}>
           <Shield sx={{ fontSize: 32 }} />
         </Box>
         <Typography variant="h5" sx={{ fontWeight: 700, mb: 1 }}>

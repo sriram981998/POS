@@ -15,11 +15,15 @@ const api = (() => {
 
   if (window.api) return window.api
 
-  // If we're in Vite development (or otherwise in DEV), provide a lightweight
-  // mock so UI development can continue inside Docker/Vite without Electron.
-  // This is strictly for dev convenience and should not run in production.
+  // Only use the mock API if the developer explicitly opts in via Vite env.
+  // This avoids accidental browser-only mock behavior when Electron is available.
   try {
-    if (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.DEV) {
+    if (
+      typeof import.meta !== 'undefined' &&
+      import.meta.env &&
+      import.meta.env.DEV &&
+      import.meta.env.VITE_USE_MOCK_API === 'true'
+    ) {
       const state = {
         nextProductId: 1,
         nextCategoryId: 1,
@@ -28,6 +32,7 @@ const api = (() => {
         products: [],
         categories: [],
         discounts: [],
+        invoices: [],
         activityLog: [],
         settings: {
           shopName: 'My Shop',
@@ -97,6 +102,13 @@ const api = (() => {
         },
         createInvoice: async (invoice) => {
           const id = state.nextInvoiceId++
+          const newInvoice = {
+            id,
+            ...invoice,
+            status: 'COMPLETED',
+            created_at: new Date().toISOString()
+          }
+          state.invoices.push(newInvoice)
           state.activityLog.unshift({
             id: state.activityLog.length + 1,
             user_name: invoice.created_by || 'System',
@@ -176,11 +188,10 @@ const api = (() => {
               date: entry.timestamp.split('T')[0],
               revenue: 0,
               total_discount: 0,
-              total_tax: 0,
               invoices_count: 1,
             }))
-          const headers = ['Date', 'Revenue', 'Discount', 'Tax', 'Invoices Count']
-          const csv = [headers.join(',')].concat(rows.map((r) => [r.date, r.revenue, r.total_discount, r.total_tax, r.invoices_count].join(',')).join('\n'))
+          const headers = ['Date', 'Revenue', 'Discount', 'Invoices Count']
+          const csv = [headers.join(',')].concat(rows.map((r) => [r.date, r.revenue, r.total_discount, r.invoices_count].join(',')).join('\n'))
           const filename = `sales-report-${dateRange || 'custom'}-${new Date().toISOString().replace(/[:.]/g, '-')}.csv`
           const blob = new Blob([csv.join('\n')], { type: 'text/csv;charset=utf-8;' })
           const url = URL.createObjectURL(blob)
@@ -210,10 +221,50 @@ const api = (() => {
           return { success: true }
         },
         getPriceHistory: async () => [],
-        getSalesReport: async () => [],
-        getTopProducts: async () => [],
-        getKpis: async () => ({ revenue: 0, invoices: 0, stockValue: 0 }),
-        getSystemPrinters: async () => [],
+        getSalesReport: async () => {
+          const report = {};
+          for (const inv of state.invoices) {
+            if (inv.status !== 'COMPLETED') continue;
+            const date = inv.created_at.split('T')[0];
+            if (!report[date]) {
+              report[date] = { date, revenue: 0, invoices_count: 0 };
+            }
+            report[date].revenue += inv.total;
+            report[date].invoices_count += 1;
+          }
+          return Object.values(report);
+        },
+        getTopProducts: async () => {
+          const products = {};
+          for (const inv of state.invoices) {
+             if (inv.status !== 'COMPLETED') continue;
+             for (const item of inv.items) {
+                const pId = item.product.id;
+                if (!products[pId]) {
+                   products[pId] = { name: item.product.name, sold_qty: 0, revenue: 0 };
+                }
+                products[pId].sold_qty += item.quantity;
+                products[pId].revenue += (item.product.selling_price * item.quantity);
+             }
+          }
+          return Object.values(products).sort((a,b) => b.sold_qty - a.sold_qty).slice(0, 10);
+        },
+        getKpis: async () => {
+          let revenue = 0;
+          let invoicesCount = 0;
+          for (const inv of state.invoices) {
+             if (inv.status === 'COMPLETED') {
+                revenue += inv.total;
+                invoicesCount++;
+             }
+          }
+          const stockValue = state.products.reduce((acc, p) => acc + (p.cost_price || 0) * (p.stock_quantity || 0), 0);
+          return { revenue, invoices: invoicesCount, stockValue };
+        },
+        getSystemPrinters: async () => [
+          { name: 'Mock Printer 1', displayName: 'Mock Printer 1', isDefault: true },
+          { name: 'Mock Thermal', displayName: 'Mock Thermal', isDefault: false }
+        ],
         printDocument: async () => ({ success: true }),
       }
       return mock
@@ -222,17 +273,102 @@ const api = (() => {
     // ignore errors while feature-detecting import.meta
   }
 
-  // Provide a helpful proxy that throws with guidance when called
-  return new Proxy({}, {
-    get: (_target, prop) => {
-      return () => {
-        throw new Error(
-          `window.api is not available. Tried to call "${String(prop)}". ` +
-          'This usually means you are running the app in a browser (not Electron), or the preload script did not load.'
-        )
-      }
+  const apiBaseUrl = import.meta.env.VITE_BACKEND_URL || 'http://localhost:5174'
+
+  const fetchJson = async (url, options = {}) => {
+    const res = await fetch(url, {
+      headers: { 'Content-Type': 'application/json' },
+      ...options,
+    })
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}))
+      throw new Error(body.error || `${res.status} ${res.statusText}`)
     }
-  })
+    return res.json()
+  }
+
+  return {
+    getProducts: async () => fetchJson(`${apiBaseUrl}/api/products`),
+    addProduct: async (product) => fetchJson(`${apiBaseUrl}/api/products`, {
+      method: 'POST',
+      body: JSON.stringify(product),
+    }),
+    updateProduct: async (product) => fetchJson(`${apiBaseUrl}/api/products/${product.id}`, {
+      method: 'PUT',
+      body: JSON.stringify(product),
+    }),
+    deleteProduct: async (id) => fetchJson(`${apiBaseUrl}/api/products/${id}`, {
+      method: 'DELETE',
+    }),
+    getProductByBarcode: async (barcode) => fetchJson(`${apiBaseUrl}/api/products/barcode/${encodeURIComponent(barcode)}`),
+    getCategories: async () => fetchJson(`${apiBaseUrl}/api/categories`),
+    addCategory: async (category) => fetchJson(`${apiBaseUrl}/api/categories`, {
+      method: 'POST',
+      body: JSON.stringify(category),
+    }),
+    updateCategory: async (category) => fetchJson(`${apiBaseUrl}/api/categories/${category.id}`, {
+      method: 'PUT',
+      body: JSON.stringify(category),
+    }),
+    deleteCategory: async (id) => fetchJson(`${apiBaseUrl}/api/categories/${id}`, {
+      method: 'DELETE',
+    }),
+    stockMovement: async (movement) => fetchJson(`${apiBaseUrl}/api/stock-movement`, {
+      method: 'POST',
+      body: JSON.stringify(movement),
+    }),
+    createInvoice: async (invoice) => fetchJson(`${apiBaseUrl}/api/create-invoice`, {
+      method: 'POST',
+      body: JSON.stringify(invoice),
+    }),
+    getUsers: async () => fetchJson(`${apiBaseUrl}/api/users`),
+    addUser: async (user) => fetchJson(`${apiBaseUrl}/api/users`, {
+      method: 'POST',
+      body: JSON.stringify(user),
+    }),
+    verifyPassword: async (credentials) => fetchJson(`${apiBaseUrl}/api/verify-password`, {
+      method: 'POST',
+      body: JSON.stringify(credentials),
+    }),
+    verifyPin: async (credentials) => fetchJson(`${apiBaseUrl}/api/verify-pin`, {
+      method: 'POST',
+      body: JSON.stringify(credentials),
+    }),
+    logActivity: async (data) => fetchJson(`${apiBaseUrl}/api/log-activity`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+    getActivityLog: async () => fetchJson(`${apiBaseUrl}/api/activity-log`),
+    exportDatabase: async () => fetchJson(`${apiBaseUrl}/api/export-database`),
+    exportSalesReport: async (params) => fetchJson(`${apiBaseUrl}/api/export-sales-report?startDate=${encodeURIComponent(params.startDate)}&endDate=${encodeURIComponent(params.endDate)}&dateRange=${encodeURIComponent(params.dateRange)}`),
+    getSettings: async () => fetchJson(`${apiBaseUrl}/api/settings`),
+    saveSettings: async (settings) => fetchJson(`${apiBaseUrl}/api/settings`, {
+      method: 'POST',
+      body: JSON.stringify(settings),
+    }),
+    getDiscounts: async () => fetchJson(`${apiBaseUrl}/api/discounts`),
+    addDiscount: async (discount) => fetchJson(`${apiBaseUrl}/api/discounts`, {
+      method: 'POST',
+      body: JSON.stringify(discount),
+    }),
+    toggleDiscount: async (data) => fetchJson(`${apiBaseUrl}/api/discounts/${data.id}/toggle`, {
+      method: 'POST',
+      body: JSON.stringify({ active: data.active }),
+    }),
+    deleteDiscount: async (id) => fetchJson(`${apiBaseUrl}/api/discounts/${id}`, {
+      method: 'DELETE',
+    }),
+    getPriceHistory: async () => fetchJson(`${apiBaseUrl}/api/price-history`),
+    getSalesReport: async (dates) => fetchJson(`${apiBaseUrl}/api/sales-report?startDate=${encodeURIComponent(dates.startDate)}&endDate=${encodeURIComponent(dates.endDate)}`),
+    getTopProducts: async () => fetchJson(`${apiBaseUrl}/api/top-products`),
+    getKpis: async () => fetchJson(`${apiBaseUrl}/api/kpis`),
+    getSystemPrinters: async () => fetchJson(`${apiBaseUrl}/api/system-printers`),
+    printDocument: async (data) => fetchJson(`${apiBaseUrl}/api/print-document`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  }
+
 })()
 
 export default api

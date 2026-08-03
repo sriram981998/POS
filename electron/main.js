@@ -18,8 +18,17 @@ function createWindow() {
     },
   })
 
-  if (process.env.NODE_ENV === 'development') {
-    win.loadURL('http://localhost:5173')
+  const devUrl = process.env.VITE_DEV_SERVER_URL || 'http://localhost:5173'
+  const isDev = (
+    process.env.NODE_ENV === 'development' ||
+    process.defaultApp ||
+    /[\\/]electron-prebuilt[\\/]/.test(process.execPath) ||
+    /[\\/]electron[\\/]/.test(process.execPath) ||
+    !app.isPackaged
+  )
+
+  if (isDev) {
+    win.loadURL(devUrl)
   } else {
     win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'))
   }
@@ -70,8 +79,7 @@ ipcMain.handle('db-get-products', async () => {
     ...row,
     stock_quantity: Number(row.stock_quantity),
     cost_price: Number(row.cost_price),
-    selling_price: Number(row.selling_price),
-    tax_rate: Number(row.tax_rate)
+    selling_price: Number(row.selling_price)
   }))
 })
 
@@ -85,15 +93,14 @@ ipcMain.handle('db-add-product', async (event, product) => {
     color,
     cost_price,
     selling_price,
-    tax_rate,
     reorder_level,
   } = product
 
   const normalizedBarcode = barcode?.trim() || null
   const res = await pool.query(`
     INSERT INTO products
-      (name, category_id, sku, barcode, size, color, cost_price, selling_price, tax_rate, reorder_level, created_at)
-    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, CURRENT_TIMESTAMP)
+      (name, category_id, sku, barcode, size, color, cost_price, selling_price, reorder_level, created_at)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, CURRENT_TIMESTAMP)
     RETURNING id
   `, [
     name,
@@ -104,7 +111,6 @@ ipcMain.handle('db-add-product', async (event, product) => {
     color,
     Number(cost_price) || 0,
     Number(selling_price) || 0,
-    Number(tax_rate) || 0,
     Number(reorder_level) || 0
   ])
   return { id: res.rows[0].id }
@@ -121,7 +127,6 @@ ipcMain.handle('db-update-product', async (event, product) => {
     color,
     cost_price,
     selling_price,
-    tax_rate,
     reorder_level,
   } = product
 
@@ -139,10 +144,9 @@ ipcMain.handle('db-update-product', async (event, product) => {
       color = $6,
       cost_price = $7,
       selling_price = $8,
-      tax_rate = $9,
-      reorder_level = $10,
+      reorder_level = $9,
       updated_at = CURRENT_TIMESTAMP
-    WHERE id = $11
+    WHERE id = $10
   `, [
     name,
     category_id || null,
@@ -152,7 +156,6 @@ ipcMain.handle('db-update-product', async (event, product) => {
     color,
     Number(cost_price) || 0,
     Number(selling_price) || 0,
-    Number(tax_rate) || 0,
     Number(reorder_level) || 0,
     id
   ])
@@ -219,7 +222,7 @@ ipcMain.handle('db-stock-movement', async (event, movement) => {
 
 // ---- Invoicing -----------------------------------------------------
 ipcMain.handle('db-create-invoice', async (event, invoice) => {
-  const { payment_mode, items, subtotal = 0, discount = 0, tax = 0, total = 0, customerName = '', customerPhone = '', created_by = '' } = invoice
+  const { payment_mode, items, subtotal = 0, discount = 0, total = 0, customerName = '', customerPhone = '', created_by = '' } = invoice
 
   for (const line of items || []) {
     const available = await getCurrentStock(line.product.id)
@@ -234,25 +237,24 @@ ipcMain.handle('db-create-invoice', async (event, invoice) => {
     await client.query('BEGIN');
     
     const invRes = await client.query(`
-      INSERT INTO invoices (customer_name, customer_phone, payment_mode, subtotal, discount, tax, total, created_by, created_at)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, CURRENT_TIMESTAMP)
+      INSERT INTO invoices (customer_name, customer_phone, payment_mode, subtotal, discount, total, created_by, status, created_at)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, 'COMPLETED', CURRENT_TIMESTAMP)
       RETURNING id
-    `, [customerName, customerPhone, payment_mode, Number(subtotal), Number(discount), Number(tax), Number(total), created_by]);
+    `, [customerName, customerPhone, payment_mode, Number(subtotal), Number(discount), Number(total), created_by]);
     
     const invoiceId = invRes.rows[0].id;
 
     for (const line of items || []) {
       const lineTotal = Number(line.product.selling_price) * Number(line.quantity);
       await client.query(`
-        INSERT INTO invoice_items (invoice_id, product_id, quantity, unit_price, discount, tax, line_total, created_at)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, CURRENT_TIMESTAMP)
+        INSERT INTO invoice_items (invoice_id, product_id, quantity, unit_price, discount, line_total, created_at)
+        VALUES ($1, $2, $3, $4, $5, $6, CURRENT_TIMESTAMP)
       `, [
         invoiceId,
         line.product.id,
         line.quantity,
         Number(line.product.selling_price) || 0,
         0, // discount per item not supported yet
-        0, // tax per item
         lineTotal
       ]);
 
@@ -290,8 +292,7 @@ ipcMain.handle('db-get-product-by-barcode', async (event, barcode) => {
       ...row,
       stock_quantity: Number(row.stock_quantity),
       cost_price: Number(row.cost_price),
-      selling_price: Number(row.selling_price),
-      tax_rate: Number(row.tax_rate)
+      selling_price: Number(row.selling_price)
     };
   }
   return null;
@@ -404,7 +405,7 @@ ipcMain.handle('db-export-database', async () => {
 
 ipcMain.handle('db-export-sales-report', async (event, { startDate, endDate, dateRange }) => {
   const res = await pool.query(`
-    SELECT DATE(created_at) as date, SUM(total) as revenue, SUM(discount) as total_discount, SUM(tax) as total_tax, COUNT(*) as invoices_count
+    SELECT DATE(created_at) as date, SUM(total) as revenue, SUM(discount) as total_discount, COUNT(*) as invoices_count
     FROM invoices
     WHERE created_at >= $1 AND created_at <= $2 AND status = 'COMPLETED'
     GROUP BY DATE(created_at)
@@ -415,16 +416,14 @@ ipcMain.handle('db-export-sales-report', async (event, { startDate, endDate, dat
     date: row.date,
     revenue: Number(row.revenue),
     total_discount: Number(row.total_discount),
-    total_tax: Number(row.total_tax),
     invoices_count: Number(row.invoices_count),
   }));
 
-  const headers = ['Date', 'Revenue', 'Discount', 'Tax', 'Invoices Count'];
+  const headers = ['Date', 'Revenue', 'Discount', 'Invoices Count'];
   const csv = [headers.join(',')].concat(rows.map(r => [
     r.date,
     r.revenue,
     r.total_discount,
-    r.total_tax,
     r.invoices_count
   ].join(',')).join('\n'));
 
@@ -488,7 +487,7 @@ ipcMain.handle('db-get-price-history', async () => {
 // ---- Reports & Analytics -------------------------------------------
 ipcMain.handle('db-get-sales-report', async (event, { startDate, endDate }) => {
   const res = await pool.query(`
-    SELECT DATE(created_at) as date, SUM(total) as revenue, SUM(discount) as total_discount, SUM(tax) as total_tax, COUNT(*) as invoices_count
+    SELECT DATE(created_at) as date, SUM(total) as revenue, SUM(discount) as total_discount, COUNT(*) as invoices_count
     FROM invoices
     WHERE created_at >= $1 AND created_at <= $2 AND status = 'COMPLETED'
     GROUP BY DATE(created_at)
@@ -498,7 +497,6 @@ ipcMain.handle('db-get-sales-report', async (event, { startDate, endDate }) => {
     ...row,
     revenue: Number(row.revenue),
     total_discount: Number(row.total_discount),
-    total_tax: Number(row.total_tax),
     invoices_count: Number(row.invoices_count)
   }))
 })
@@ -567,13 +565,9 @@ ipcMain.handle('print-document', async (event, { html, printerName, silent, opti
     },
   })
 
-  await printWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
-  await new Promise((resolve, reject) => {
-    printWindow.webContents.once('did-finish-load', resolve)
-    printWindow.webContents.once('did-fail-load', (_event, code, description) => {
-      reject(new Error(`Failed to load print HTML: ${description} (${code})`))
-    })
-  })
+  // Use base64 encoding for the data URI — more reliable than encodeURIComponent for large HTML
+  const base64Html = Buffer.from(html, 'utf-8').toString('base64')
+  await printWindow.loadURL(`data:text/html;base64,${base64Html}`)
 
   const result = await new Promise((resolve, reject) => {
     printWindow.webContents.print(

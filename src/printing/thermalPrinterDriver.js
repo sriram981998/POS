@@ -1,5 +1,12 @@
-export async function printInvoiceThermal(invoiceModel) {
-  // Generate a narrow 58mm/80mm optimized HTML format for thermal printers
+/**
+ * Thermal (58mm/80mm) receipt printer driver.
+ * @param {object} invoiceModel - Output of getInvoiceModel()
+ * @param {object} settings - Shop settings (printerName, pageSize, silentPrint)
+ */
+export async function printInvoiceThermal(invoiceModel, settings = {}) {
+  // Determine paper width based on page size setting
+  const paperWidth = (settings.pageSize === '58mm') ? '200px' : '302px';
+
   const html = `
     <html>
       <head>
@@ -10,7 +17,7 @@ export async function printInvoiceThermal(invoiceModel) {
             font-family: 'Courier New', Courier, monospace; 
             margin: 0; 
             padding: 10px; 
-            width: 300px; /* Approximate width for 80mm thermal, scale down for 58mm */
+            width: ${paperWidth};
             font-size: 12px;
             color: #000;
           }
@@ -45,7 +52,7 @@ export async function printInvoiceThermal(invoiceModel) {
           <p>Receipt: ${invoiceModel.invoiceNo}</p>
           <p>Date: ${invoiceModel.date}</p>
           <p>Cashier: ${invoiceModel.createdBy}</p>
-          <p>Customer: ${invoiceModel.customerName} ${invoiceModel.customerPhone}</p>
+          ${invoiceModel.customerName !== 'Walk-in' ? `<p>Customer: ${invoiceModel.customerName}${invoiceModel.customerPhone ? ` | ${invoiceModel.customerPhone}` : ''}</p>` : ''}
         </div>
 
         <table>
@@ -81,10 +88,6 @@ export async function printInvoiceThermal(invoiceModel) {
             <span>Discount:</span>
             <span>-${invoiceModel.discount.toFixed(2)}</span>
           </div>` : ''}
-          <div class="totals-row">
-            <span>Tax:</span>
-            <span>${invoiceModel.tax.toFixed(2)}</span>
-          </div>
           <div class="divider"></div>
           <div class="totals-row bold" style="font-size: 14px;">
             <span>TOTAL (${invoiceModel.paymentMode.toUpperCase()}):</span>
@@ -101,7 +104,13 @@ export async function printInvoiceThermal(invoiceModel) {
     </html>
   `;
   
-  // Call Electron IPC to print this HTML
   const { default: api } = await import('../electronApi')
-  await api.printDocument({ html, printerType: 'thermal', silent: true })
+  await api.printDocument({
+    html,
+    printerName: settings.printerName || undefined,
+    silent: true, // Thermal printers always print silently/auto
+    options: {
+      pageSize: settings.pageSize || '80mm',
+    },
+  })
 }

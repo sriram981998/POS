@@ -1,5 +1,9 @@
-export async function printInvoiceNormal(invoiceModel) {
-  // Generate HTML for A4/A5 normal print
+/**
+ * Normal (A4/A5/Letter) invoice printer driver.
+ * @param {object} invoiceModel - Output of getInvoiceModel()
+ * @param {object} settings - Shop settings (printerName, pageSize, silentPrint)
+ */
+export async function printInvoiceNormal(invoiceModel, settings = {}) {
   const html = `
     <html>
       <head>
@@ -68,10 +72,6 @@ export async function printInvoiceNormal(invoiceModel) {
             <span>Discount</span>
             <span>-₹${invoiceModel.discount.toFixed(2)}</span>
           </div>
-          <div class="totals-row">
-            <span>Tax</span>
-            <span>₹${invoiceModel.tax.toFixed(2)}</span>
-          </div>
           <div class="totals-row bold">
             <span>Total (${invoiceModel.paymentMode.toUpperCase()})</span>
             <span>₹${invoiceModel.total.toFixed(2)}</span>
@@ -81,7 +81,13 @@ export async function printInvoiceNormal(invoiceModel) {
     </html>
   `;
   
-  // Call Electron IPC to print this HTML
   const { default: api } = await import('../electronApi')
-  await api.printDocument({ html, printerType: 'normal' })
+  await api.printDocument({
+    html,
+    printerName: settings.printerName || undefined,
+    silent: settings.silentPrint === true || settings.silentPrint === 'true',
+    options: {
+      pageSize: settings.pageSize || 'A4',
+    },
+  })
 }

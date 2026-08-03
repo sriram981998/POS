@@ -2,7 +2,7 @@
 # Runs the Vite dev server (React) and can be used with Electron for UI rendering.
 # Exposes port 5173 for localhost access only.
 
-FROM node:20-alpine AS base
+FROM node:24-alpine AS base
 
 WORKDIR /app
 

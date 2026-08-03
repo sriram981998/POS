@@ -23,7 +23,6 @@ module.exports = async function initDb(pool) {
       color VARCHAR(50),
       cost_price DECIMAL NOT NULL DEFAULT 0,
       selling_price DECIMAL NOT NULL DEFAULT 0,
-      tax_rate DECIMAL NOT NULL DEFAULT 0,
       reorder_level INTEGER NOT NULL DEFAULT 0,
       created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updated_at TIMESTAMP
@@ -51,7 +50,6 @@ module.exports = async function initDb(pool) {
       payment_mode VARCHAR(50) NOT NULL,
       subtotal DECIMAL DEFAULT 0,
       discount DECIMAL DEFAULT 0,
-      tax DECIMAL DEFAULT 0,
       total DECIMAL DEFAULT 0,
       status VARCHAR(50) DEFAULT 'COMPLETED',
       created_by VARCHAR(255),
@@ -69,7 +67,6 @@ module.exports = async function initDb(pool) {
       quantity INTEGER NOT NULL,
       unit_price DECIMAL NOT NULL,
       discount DECIMAL NOT NULL DEFAULT 0,
-      tax DECIMAL NOT NULL DEFAULT 0,
       line_total DECIMAL,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     );
