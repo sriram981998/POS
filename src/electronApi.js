@@ -187,11 +187,13 @@ const api = (() => {
             .map((entry) => ({
               date: entry.timestamp.split('T')[0],
               revenue: 0,
+              total_cost: 0,
+              profit: 0,
               total_discount: 0,
               invoices_count: 1,
             }))
-          const headers = ['Date', 'Revenue', 'Discount', 'Invoices Count']
-          const csv = [headers.join(',')].concat(rows.map((r) => [r.date, r.revenue, r.total_discount, r.invoices_count].join(',')).join('\n'))
+          const headers = ['Date', 'Revenue', 'Cost', 'Profit', 'Discount', 'Invoices Count']
+          const csv = [headers.join(',')].concat(rows.map((r) => [r.date, r.revenue, r.total_cost, r.profit, r.total_discount, r.invoices_count].join(',')).join('\n'))
           const filename = `sales-report-${dateRange || 'custom'}-${new Date().toISOString().replace(/[:.]/g, '-')}.csv`
           const blob = new Blob([csv.join('\n')], { type: 'text/csv;charset=utf-8;' })
           const url = URL.createObjectURL(blob)
@@ -227,10 +229,15 @@ const api = (() => {
             if (inv.status !== 'COMPLETED') continue;
             const date = inv.created_at.split('T')[0];
             if (!report[date]) {
-              report[date] = { date, revenue: 0, invoices_count: 0 };
+              report[date] = { date, revenue: 0, total_cost: 0, profit: 0, invoices_count: 0, total_discount: 0 };
             }
             report[date].revenue += inv.total;
+            report[date].total_discount += inv.discount || 0;
             report[date].invoices_count += 1;
+            if (Array.isArray(inv.items)) {
+              report[date].total_cost += inv.items.reduce((sum, item) => sum + ((item.product?.cost_price || 0) * item.quantity), 0);
+            }
+            report[date].profit = report[date].revenue - report[date].total_cost;
           }
           return Object.values(report);
         },
@@ -252,14 +259,20 @@ const api = (() => {
         getKpis: async () => {
           let revenue = 0;
           let invoicesCount = 0;
+          let totalCost = 0;
           for (const inv of state.invoices) {
              if (inv.status === 'COMPLETED') {
                 revenue += inv.total;
                 invoicesCount++;
+                if (Array.isArray(inv.items)) {
+                  totalCost += inv.items.reduce((sum, item) => sum + ((item.product?.cost_price || 0) * item.quantity), 0);
+                }
              }
           }
+          const profit = revenue - totalCost;
+          const profitMargin = revenue ? (profit / revenue) * 100 : 0;
           const stockValue = state.products.reduce((acc, p) => acc + (p.cost_price || 0) * (p.stock_quantity || 0), 0);
-          return { revenue, invoices: invoicesCount, stockValue };
+          return { revenue, invoices: invoicesCount, stockValue, profit, profitMargin };
         },
         getSystemPrinters: async () => [
           { name: 'Mock Printer 1', displayName: 'Mock Printer 1', isDefault: true },
@@ -339,8 +352,26 @@ const api = (() => {
       body: JSON.stringify(data),
     }),
     getActivityLog: async () => fetchJson(`${apiBaseUrl}/api/activity-log`),
-    exportDatabase: async () => fetchJson(`${apiBaseUrl}/api/export-database`),
-    exportSalesReport: async (params) => fetchJson(`${apiBaseUrl}/api/export-sales-report?startDate=${encodeURIComponent(params.startDate)}&endDate=${encodeURIComponent(params.endDate)}&dateRange=${encodeURIComponent(params.dateRange)}`),
+    exportDatabase: async () => fetchJson(`${apiBaseUrl}/api/export-database?format=json`),
+    exportSalesReport: async (params) => {
+      const url = `${apiBaseUrl}/api/export-sales-report?startDate=${encodeURIComponent(params.startDate)}&endDate=${encodeURIComponent(params.endDate)}&dateRange=${encodeURIComponent(params.dateRange)}`
+      const res = await fetch(url)
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}))
+        throw new Error(body.error || `${res.status} ${res.statusText}`)
+      }
+      const blob = await res.blob()
+      const filename = `sales-report-${params.dateRange || 'custom'}-${new Date().toISOString().replace(/[:.]/g, '-')}.csv`
+      const downloadUrl = URL.createObjectURL(blob)
+      const anchor = document.createElement('a')
+      anchor.href = downloadUrl
+      anchor.download = filename
+      document.body.appendChild(anchor)
+      anchor.click()
+      anchor.remove()
+      URL.revokeObjectURL(downloadUrl)
+      return { success: true, filePath: filename }
+    },
     getSettings: async () => fetchJson(`${apiBaseUrl}/api/settings`),
     saveSettings: async (settings) => fetchJson(`${apiBaseUrl}/api/settings`, {
       method: 'POST',

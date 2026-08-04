@@ -3,6 +3,9 @@ const express = require('express')
 const path = require('path')
 const { Pool } = require('pg')
 const crypto = require('crypto')
+const fs = require('fs')
+const os = require('os')
+const { buildSqliteBuffer } = require('./src/sqliteExport')
 
 // Reuse the pool and initialization in `src/db` so schema gets created
 const pool = require('./src/db')
@@ -399,15 +402,24 @@ app.get('/api/price-history', asyncHandler(async (req, res) => {
 app.get('/api/sales-report', asyncHandler(async (req, res) => {
   const { startDate, endDate } = req.query
   const result = await pool.query(`
-    SELECT DATE(created_at) as date, SUM(total) as revenue, SUM(discount) as total_discount, COUNT(*) as invoices_count
-    FROM invoices
-    WHERE created_at >= $1 AND created_at <= $2 AND status = 'COMPLETED'
-    GROUP BY DATE(created_at)
-    ORDER BY DATE(created_at) ASC
+    SELECT DATE(i.created_at) as date,
+      SUM(i.total) as revenue,
+      SUM(i.discount) as total_discount,
+      COUNT(*) as invoices_count,
+      COALESCE(SUM(ii.quantity * p.cost_price), 0) as total_cost,
+      SUM(i.total) - COALESCE(SUM(ii.quantity * p.cost_price), 0) as profit
+    FROM invoices i
+    LEFT JOIN invoice_items ii ON ii.invoice_id = i.id
+    LEFT JOIN products p ON ii.product_id = p.id
+    WHERE i.created_at >= $1 AND i.created_at <= $2 AND i.status = 'COMPLETED'
+    GROUP BY DATE(i.created_at)
+    ORDER BY DATE(i.created_at) ASC
   `, [startDate, `${endDate} 23:59:59`])
   res.json(result.rows.map((row) => ({
     date: row.date,
     revenue: Number(row.revenue),
+    total_cost: Number(row.total_cost),
+    profit: Number(row.profit),
     total_discount: Number(row.total_discount),
     invoices_count: Number(row.invoices_count),
   })))
@@ -434,6 +446,16 @@ app.get('/api/top-products', asyncHandler(async (req, res) => {
 app.get('/api/kpis', asyncHandler(async (req, res) => {
   const revenueRes = await pool.query("SELECT COALESCE(SUM(total), 0) as total_revenue, COUNT(*) as total_invoices FROM invoices WHERE status = 'COMPLETED'")
   const revenue = revenueRes.rows[0]
+  const costRes = await pool.query(`
+    SELECT COALESCE(SUM(ii.quantity * p.cost_price), 0) as total_cost
+    FROM invoice_items ii
+    JOIN invoices i ON ii.invoice_id = i.id
+    JOIN products p ON ii.product_id = p.id
+    WHERE i.status = 'COMPLETED'
+  `)
+  const totalCost = Number(costRes.rows[0].total_cost)
+  const profit = Number(revenue.total_revenue) - totalCost
+  const profitMargin = Number(revenue.total_revenue) ? (profit / Number(revenue.total_revenue)) * 100 : 0
   const stockRes = await pool.query(`
     SELECT COALESCE(SUM(p.cost_price * s.qty), 0) as stock_value
     FROM products p
@@ -442,11 +464,14 @@ app.get('/api/kpis', asyncHandler(async (req, res) => {
       FROM stock_entries
       GROUP BY product_id
     ) s ON p.id = s.product_id
+    WHERE s.qty > 0
   `)
   res.json({
     revenue: Number(revenue.total_revenue),
     invoices: Number(revenue.total_invoices),
     stockValue: Number(stockRes.rows[0].stock_value),
+    profit,
+    profitMargin,
   })
 }))
 
@@ -469,31 +494,53 @@ app.get('/api/export-database', asyncHandler(async (req, res) => {
     const result = await pool.query(`SELECT * FROM ${table}`)
     data[table] = result.rows
   }
+  // If the caller explicitly asks for JSON (dev-mode browser), send JSON
+  if (req.query.format === 'json') {
+    res.setHeader('Content-Type', 'application/json')
+    res.setHeader('Content-Disposition', `attachment; filename="pos-backup-${new Date().toISOString().replace(/[:.]/g, '-')}.json"`)
+    return res.send(JSON.stringify(data, null, 2))
+  }
 
-  res.setHeader('Content-Type', 'application/json')
-  res.setHeader('Content-Disposition', `attachment; filename="pos-backup-${new Date().toISOString().replace(/[:.]/g, '-')}.json"`)
-  res.send(JSON.stringify(data, null, 2))
+  // Otherwise produce a SQLite file and send it as a download
+  const filename = `pos-backup-${new Date().toISOString().replace(/[:.]/g, '-')}.sqlite`
+  const tmpPath = path.join(os.tmpdir(), filename)
+  const sqliteBuffer = await buildSqliteBuffer(data)
+  fs.writeFileSync(tmpPath, sqliteBuffer)
+
+  res.download(tmpPath, filename, (err) => {
+    try { fs.unlinkSync(tmpPath) } catch (e) {}
+    if (err) throw err
+  })
 }))
 
 app.get('/api/export-sales-report', asyncHandler(async (req, res) => {
   const { startDate, endDate, dateRange } = req.query
   const result = await pool.query(`
-    SELECT DATE(created_at) as date, SUM(total) as revenue, SUM(discount) as total_discount, COUNT(*) as invoices_count
-    FROM invoices
-    WHERE created_at >= $1 AND created_at <= $2 AND status = 'COMPLETED'
-    GROUP BY DATE(created_at)
-    ORDER BY DATE(created_at) ASC
+    SELECT DATE(i.created_at) as date,
+      SUM(i.total) as revenue,
+      SUM(i.discount) as total_discount,
+      COUNT(*) as invoices_count,
+      COALESCE(SUM(ii.quantity * p.cost_price), 0) as total_cost,
+      SUM(i.total) - COALESCE(SUM(ii.quantity * p.cost_price), 0) as profit
+    FROM invoices i
+    LEFT JOIN invoice_items ii ON ii.invoice_id = i.id
+    LEFT JOIN products p ON ii.product_id = p.id
+    WHERE i.created_at >= $1 AND i.created_at <= $2 AND i.status = 'COMPLETED'
+    GROUP BY DATE(i.created_at)
+    ORDER BY DATE(i.created_at) ASC
   `, [startDate, `${endDate} 23:59:59`])
 
   const rows = result.rows.map((row) => ({
     date: row.date,
     revenue: Number(row.revenue),
+    total_cost: Number(row.total_cost),
+    profit: Number(row.profit),
     total_discount: Number(row.total_discount),
     invoices_count: Number(row.invoices_count),
   }))
 
-  const headers = ['Date', 'Revenue', 'Discount', 'Invoices Count']
-  const csv = [headers.join(',')].concat(rows.map((r) => [r.date, r.revenue, r.total_discount, r.invoices_count].join(',')).join('\n'))
+  const headers = ['Date', 'Revenue', 'Cost', 'Profit', 'Discount', 'Invoices Count']
+  const csv = [headers.join(',')].concat(rows.map((r) => [r.date, r.revenue, r.total_cost, r.profit, r.total_discount, r.invoices_count].join(',')).join('\n'))
 
   res.setHeader('Content-Type', 'text/csv')
   res.setHeader('Content-Disposition', `attachment; filename="sales-report-${dateRange || 'custom'}-${new Date().toISOString().replace(/[:.]/g, '-')}.csv"`)

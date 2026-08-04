@@ -8,14 +8,14 @@ import { useTheme } from '@mui/material';
 export default function Reports() {
   const theme = useTheme();
   const isDark = theme.palette.mode === 'dark';
-  const [kpis, setKpis] = useState({ revenue: 0, invoices: 0, stockValue: 0 });
+  const [kpis, setKpis] = useState({ revenue: 0, invoices: 0, stockValue: 0, profit: 0, profitMargin: 0 });
   const [salesReport, setSalesReport] = useState([]);
   const [topProducts, setTopProducts] = useState([]);
   const [dateRange, setDateRange] = useState('7d');
   
   const loadReports = async () => {
     const kpiData = await api.getKpis();
-    setKpis(kpiData);
+    setKpis((prev) => ({ ...prev, ...kpiData }));
 
     let startDate = new Date();
     if (dateRange === '7d') startDate = subDays(new Date(), 7);
@@ -107,7 +107,7 @@ export default function Reports() {
       )}
 
       {/* KPI Cards */}
-      <div className="grid gap-6 md:grid-cols-3">
+      <div className="grid gap-6 md:grid-cols-4">
         <div className={`${card} p-5`}>
           <div className="flex items-center gap-3 text-emerald-600 dark:text-emerald-400">
             <div className="rounded-full bg-emerald-100 p-2 dark:bg-emerald-900/40"><TrendingUp size={24} /></div>
@@ -124,6 +124,15 @@ export default function Reports() {
           </div>
           <p className={`mt-4 text-3xl font-bold ${isDark ? 'text-white' : 'text-gray-900'}`}>{kpis.invoices}</p>
           <p className={`mt-1 text-xs ${isDark ? 'text-slate-500' : 'text-gray-500'}`}>Total completed bills</p>
+        </div>
+
+        <div className={`${card} p-5`}>
+          <div className="flex items-center gap-3 text-amber-600 dark:text-amber-400">
+            <div className="rounded-full bg-amber-100 p-2 dark:bg-amber-900/40"><TrendingUp size={24} /></div>
+            <h3 className={`text-sm font-medium ${isDark ? 'text-slate-300' : 'text-gray-600'}`}>Gross Profit</h3>
+          </div>
+          <p className={`mt-4 text-3xl font-bold ${isDark ? 'text-white' : 'text-gray-900'}`}>₹{kpis.profit.toFixed(2)}</p>
+          <p className={`mt-1 text-xs ${isDark ? 'text-slate-500' : 'text-gray-500'}`}>Revenue minus product cost</p>
         </div>
 
         <div className={`${card} p-5`}>
@@ -147,18 +156,24 @@ export default function Reports() {
               <tr>
                 <th className={thCls}>Date</th>
                 <th className={thCls}>Revenue</th>
+                <th className={thCls}>Cost</th>
+                <th className={thCls}>Profit</th>
                 <th className={thCls}>Discount</th>
                 <th className={thCls}>Bills</th>
               </tr>
             </thead>
             <tbody className={`divide-y ${tableBody}`}>
               {salesReport.length === 0 ? (
-                <tr><td colSpan="4" className={emptyCell}>No sales data for this period.</td></tr>
+                <tr><td colSpan="6" className={emptyCell}>No sales data for this period.</td></tr>
               ) : salesReport.map((s) => (
                 <tr key={s.date} className={isDark ? 'hover:bg-slate-700/50' : 'hover:bg-gray-50'}>
                   <td className={tdPrimary}>{s.date}</td>
                   <td className="px-4 py-3 text-emerald-600 dark:text-emerald-400 font-medium">₹{s.revenue.toFixed(2)}</td>
-                  <td className={tdSecondary}>₹{s.total_discount.toFixed(2)}</td>
+                  <td className={tdSecondary}>₹{Number(s.total_cost || 0).toFixed(2)}</td>
+                  <td className={`px-4 py-3 font-medium ${Number(s.profit || 0) >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}`}>
+                    ₹{Number(s.profit || 0).toFixed(2)}
+                  </td>
+                  <td className={tdSecondary}>₹{Number(s.total_discount || 0).toFixed(2)}</td>
                   <td className={tdSecondary}>{s.invoices_count}</td>
                 </tr>
               ))}

@@ -3,6 +3,8 @@ const crypto = require('crypto')
 const fs = require('fs')
 const { app, BrowserWindow, ipcMain, dialog } = require('electron')
 const path = require('path')
+const os = require('os')
+const { buildSqliteBuffer } = require('../src/sqliteExport')
 
 // Load the shared pg pool instance
 const pool = require('../src/db') // resolves to src/db/index.js
@@ -382,47 +384,60 @@ ipcMain.handle('db-export-database', async () => {
     'activity_log',
     'settings'
   ];
-
+  // Collect rows from each table
   const data = {};
   for (const table of tables) {
     const res = await pool.query(`SELECT * FROM ${table}`);
     data[table] = res.rows;
   }
 
+  // Ask user where to save the SQLite backup
   const { canceled, filePath } = await dialog.showSaveDialog({
-    title: 'Export POS Backup',
-    defaultPath: `pos-backup-${new Date().toISOString().replace(/[:.]/g, '-')}.json`,
-    filters: [{ name: 'JSON', extensions: ['json'] }],
+    title: 'Export POS Backup (SQLite)',
+    defaultPath: `pos-backup-${new Date().toISOString().replace(/[:.]/g, '-')}.sqlite`,
+    filters: [{ name: 'SQLite', extensions: ['sqlite', 'db'] }],
   });
 
   if (canceled || !filePath) {
     throw new Error('Export canceled')
   }
 
-  fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf-8');
+  const sqliteBuffer = await buildSqliteBuffer(data)
+  fs.writeFileSync(filePath, sqliteBuffer)
   return { success: true, filePath };
 })
 
 ipcMain.handle('db-export-sales-report', async (event, { startDate, endDate, dateRange }) => {
   const res = await pool.query(`
-    SELECT DATE(created_at) as date, SUM(total) as revenue, SUM(discount) as total_discount, COUNT(*) as invoices_count
-    FROM invoices
-    WHERE created_at >= $1 AND created_at <= $2 AND status = 'COMPLETED'
-    GROUP BY DATE(created_at)
-    ORDER BY DATE(created_at) ASC
+    SELECT DATE(i.created_at) as date,
+      SUM(i.total) as revenue,
+      SUM(i.discount) as total_discount,
+      COUNT(*) as invoices_count,
+      COALESCE(SUM(ii.quantity * p.cost_price), 0) as total_cost,
+      SUM(i.total) - COALESCE(SUM(ii.quantity * p.cost_price), 0) as profit
+    FROM invoices i
+    LEFT JOIN invoice_items ii ON ii.invoice_id = i.id
+    LEFT JOIN products p ON ii.product_id = p.id
+    WHERE i.created_at >= $1 AND i.created_at <= $2 AND i.status = 'COMPLETED'
+    GROUP BY DATE(i.created_at)
+    ORDER BY DATE(i.created_at) ASC
   `, [startDate, endDate + ' 23:59:59']);
 
   const rows = res.rows.map(row => ({
     date: row.date,
     revenue: Number(row.revenue),
+    total_cost: Number(row.total_cost),
+    profit: Number(row.profit),
     total_discount: Number(row.total_discount),
     invoices_count: Number(row.invoices_count),
   }));
 
-  const headers = ['Date', 'Revenue', 'Discount', 'Invoices Count'];
+  const headers = ['Date', 'Revenue', 'Cost', 'Profit', 'Discount', 'Invoices Count'];
   const csv = [headers.join(',')].concat(rows.map(r => [
     r.date,
     r.revenue,
+    r.total_cost,
+    r.profit,
     r.total_discount,
     r.invoices_count
   ].join(',')).join('\n'));
@@ -487,17 +502,26 @@ ipcMain.handle('db-get-price-history', async () => {
 // ---- Reports & Analytics -------------------------------------------
 ipcMain.handle('db-get-sales-report', async (event, { startDate, endDate }) => {
   const res = await pool.query(`
-    SELECT DATE(created_at) as date, SUM(total) as revenue, SUM(discount) as total_discount, COUNT(*) as invoices_count
-    FROM invoices
-    WHERE created_at >= $1 AND created_at <= $2 AND status = 'COMPLETED'
-    GROUP BY DATE(created_at)
-    ORDER BY DATE(created_at) ASC
+    SELECT DATE(i.created_at) as date,
+      SUM(i.total) as revenue,
+      SUM(i.discount) as total_discount,
+      COUNT(*) as invoices_count,
+      COALESCE(SUM(ii.quantity * p.cost_price), 0) as total_cost,
+      SUM(i.total) - COALESCE(SUM(ii.quantity * p.cost_price), 0) as profit
+    FROM invoices i
+    LEFT JOIN invoice_items ii ON ii.invoice_id = i.id
+    LEFT JOIN products p ON ii.product_id = p.id
+    WHERE i.created_at >= $1 AND i.created_at <= $2 AND i.status = 'COMPLETED'
+    GROUP BY DATE(i.created_at)
+    ORDER BY DATE(i.created_at) ASC
   `, [startDate, endDate + ' 23:59:59'])
   return res.rows.map(row => ({
     ...row,
     revenue: Number(row.revenue),
     total_discount: Number(row.total_discount),
-    invoices_count: Number(row.invoices_count)
+    invoices_count: Number(row.invoices_count),
+    total_cost: Number(row.total_cost),
+    profit: Number(row.profit),
   }))
 })
 
@@ -522,7 +546,18 @@ ipcMain.handle('db-get-top-products', async () => {
 ipcMain.handle('db-get-kpis', async () => {
   const revenueRes = await pool.query("SELECT COALESCE(SUM(total), 0) as total_revenue, COUNT(*) as total_invoices FROM invoices WHERE status = 'COMPLETED'")
   const revenue = revenueRes.rows[0]
-  
+
+  const costRes = await pool.query(`
+    SELECT COALESCE(SUM(ii.quantity * p.cost_price), 0) as total_cost
+    FROM invoice_items ii
+    JOIN invoices i ON ii.invoice_id = i.id
+    JOIN products p ON ii.product_id = p.id
+    WHERE i.status = 'COMPLETED'
+  `)
+  const totalCost = Number(costRes.rows[0].total_cost)
+  const profit = Number(revenue.total_revenue) - totalCost
+  const profitMargin = Number(revenue.total_revenue) ? (profit / Number(revenue.total_revenue)) * 100 : 0
+
   // Calculate approximate stock value (Cost price * Qty)
   const stockRes = await pool.query(`
     SELECT COALESCE(SUM(p.cost_price * s.qty), 0) as stock_value
@@ -539,7 +574,9 @@ ipcMain.handle('db-get-kpis', async () => {
   return {
     revenue: Number(revenue.total_revenue),
     invoices: Number(revenue.total_invoices),
-    stockValue: Number(stockValue)
+    stockValue: Number(stockValue),
+    profit: Number(profit),
+    profitMargin: Number(profitMargin),
   }
 })
 
