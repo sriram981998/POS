@@ -100,6 +100,20 @@ export default function Billing() {
   }
 
   const handleCheckout = async () => {
+    // Enforce min_price: check that discounted price per item is not below min_price
+    const discountRatio = subtotal > 0 ? discountAmount / subtotal : 0
+    const violatingItems = cart.filter(line => {
+      const mp = Number(line.product.min_price || 0)
+      if (mp <= 0) return false
+      const discountedUnitPrice = line.product.selling_price * (1 - discountRatio)
+      return discountedUnitPrice < mp
+    })
+    if (violatingItems.length > 0) {
+      const names = violatingItems.map(l => l.product.name).join(', ')
+      setFeedback(`Discount would drop price below minimum for: ${names}. Please reduce discount.`)
+      setFeedbackSeverity('error')
+      return
+    }
     try {
       const invoiceItems = cart.map((i) => ({
         name: i.product.name,
@@ -184,6 +198,58 @@ export default function Billing() {
   }
 
   const savedCartExists = Boolean(window.localStorage.getItem('savedCart'))
+
+  const createWhatsAppMessage = (invoiceSummary) => {
+    const lines = [
+      'Hello from Your Shop!',
+      '',
+      'Here is your invoice summary:',
+      `Customer: ${customerName || 'Guest'}`,
+      customerPhone ? `Phone: ${customerPhone}` : null,
+      '',
+      `Subtotal: ₹${subtotal.toFixed(2)}`,
+      discountAmount > 0 ? `Discount: -₹${discountAmount.toFixed(2)}` : null,
+      `Total: ₹${total.toFixed(2)}`,
+      '',
+      'Items:',
+      ...invoiceSummary.map((item) => `- ${item.name} x${item.quantity} = ₹${(item.unit_price * item.quantity).toFixed(2)}`),
+      '',
+      'Thank you for shopping with us!',
+    ].filter(Boolean)
+
+    return lines.join('\n')
+  }
+
+  const handleSendWhatsApp = async () => {
+    if (cart.length === 0) {
+      setFeedback('Add items to the bill before sending via WhatsApp.')
+      setFeedbackSeverity('warning')
+      return
+    }
+
+    const invoiceItems = cart.map((i) => ({
+      name: i.product.name,
+      quantity: i.quantity,
+      unit_price: i.product.selling_price,
+      line_total: i.product.selling_price * i.quantity,
+    }))
+
+    const text = createWhatsAppMessage(invoiceItems)
+    const number = customerPhone ? customerPhone.replace(/\D/g, '') : ''
+    const params = new URLSearchParams({ text })
+    const whatsappUrl = number
+      ? `https://api.whatsapp.com/send?phone=${encodeURIComponent(number)}&${params.toString()}`
+      : `https://api.whatsapp.com/send?${params.toString()}`
+
+    try {
+      await api.openExternal(whatsappUrl)
+      setFeedback('WhatsApp invoice opened successfully.')
+      setFeedbackSeverity('success')
+    } catch (error) {
+      setFeedback(error.message || 'Could not open WhatsApp.')
+      setFeedbackSeverity('error')
+    }
+  }
 
   return (
     <Box sx={{ p: 2 }}>
@@ -378,17 +444,25 @@ export default function Billing() {
                 </Box>
               </Box>
 
-              <Box sx={{ display: 'flex', gap: 2, mt: 3 }}>
+              <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2, mt: 3 }}>
                 <Button 
                   variant="contained" 
                   color="primary" 
                   size="large" 
-                  fullWidth 
                   startIcon={<PointOfSale />}
                   onClick={handleCheckout} 
                   disabled={cart.length === 0}
                 >
                   Checkout & Print
+                </Button>
+                <Button 
+                  variant="outlined" 
+                  size="large"
+                  onClick={handleSendWhatsApp} 
+                  disabled={cart.length === 0}
+                  sx={{ minWidth: 160 }}
+                >
+                  Send via WhatsApp
                 </Button>
                 <Button 
                   variant="outlined" 

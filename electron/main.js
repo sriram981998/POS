@@ -1,10 +1,9 @@
 require('dotenv').config()
 const crypto = require('crypto')
 const fs = require('fs')
-const { app, BrowserWindow, ipcMain, dialog } = require('electron')
+const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron')
 const path = require('path')
 const os = require('os')
-const { buildSqliteBuffer } = require('../src/sqliteExport')
 
 // Load the shared pg pool instance
 const pool = require('../src/db') // resolves to src/db/index.js
@@ -81,85 +80,49 @@ ipcMain.handle('db-get-products', async () => {
     ...row,
     stock_quantity: Number(row.stock_quantity),
     cost_price: Number(row.cost_price),
-    selling_price: Number(row.selling_price)
+    selling_price: Number(row.selling_price),
+    min_price: Number(row.min_price || 0)
   }))
 })
 
 ipcMain.handle('db-add-product', async (event, product) => {
   const {
-    name,
-    category_id,
-    sku,
-    barcode,
-    size,
-    color,
-    cost_price,
-    selling_price,
-    reorder_level,
+    name, category_id, sku, barcode, size, color,
+    cost_price, selling_price, min_price, reorder_level,
   } = product
 
   const normalizedBarcode = barcode?.trim() || null
   const res = await pool.query(`
     INSERT INTO products
-      (name, category_id, sku, barcode, size, color, cost_price, selling_price, reorder_level, created_at)
-    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, CURRENT_TIMESTAMP)
+      (name, category_id, sku, barcode, size, color, cost_price, selling_price, min_price, reorder_level, created_at)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, CURRENT_TIMESTAMP)
     RETURNING id
   `, [
-    name,
-    category_id || null,
-    sku,
-    normalizedBarcode,
-    size,
-    color,
-    Number(cost_price) || 0,
-    Number(selling_price) || 0,
-    Number(reorder_level) || 0
+    name, category_id || null, sku, normalizedBarcode, size, color,
+    Number(cost_price) || 0, Number(selling_price) || 0, Number(min_price) || 0, Number(reorder_level) || 0
   ])
   return { id: res.rows[0].id }
 })
 
 ipcMain.handle('db-update-product', async (event, product) => {
   const {
-    id,
-    name,
-    category_id,
-    sku,
-    barcode,
-    size,
-    color,
-    cost_price,
-    selling_price,
-    reorder_level,
+    id, name, category_id, sku, barcode, size, color,
+    cost_price, selling_price, min_price, reorder_level,
   } = product
 
-  // Get the previous selling price for price‑history logging
+  // Get the previous selling price for price-history logging
   const oldRow = await pool.query('SELECT selling_price FROM products WHERE id = $1', [id])
   const oldPrice = oldRow.rows.length > 0 ? Number(oldRow.rows[0].selling_price) : null
 
   await pool.query(`
     UPDATE products SET
-      name = $1,
-      category_id = $2,
-      sku = $3,
-      barcode = $4,
-      size = $5,
-      color = $6,
-      cost_price = $7,
-      selling_price = $8,
-      reorder_level = $9,
+      name = $1, category_id = $2, sku = $3, barcode = $4, size = $5, color = $6,
+      cost_price = $7, selling_price = $8, min_price = $9, reorder_level = $10,
       updated_at = CURRENT_TIMESTAMP
-    WHERE id = $10
+    WHERE id = $11
   `, [
-    name,
-    category_id || null,
-    sku,
-    barcode?.trim() || null,
-    size,
-    color,
-    Number(cost_price) || 0,
-    Number(selling_price) || 0,
-    Number(reorder_level) || 0,
-    id
+    name, category_id || null, sku, barcode?.trim() || null, size, color,
+    Number(cost_price) || 0, Number(selling_price) || 0, Number(min_price) || 0, Number(reorder_level) || 0, id
   ])
 
   // If the selling price changed, record it in price_history
@@ -541,6 +504,130 @@ ipcMain.handle('db-get-top-products', async () => {
     sold_qty: Number(row.sold_qty),
     revenue: Number(row.revenue)
   }))
+})
+
+ipcMain.handle('db-get-report-data', async (event, { reportType, startDate, endDate }) => {
+  if (!['sales', 'products', 'categories', 'stock'].includes(reportType)) {
+    throw new Error('Unsupported report type')
+  }
+
+  if (reportType === 'stock') {
+    const res = await pool.query(`
+      SELECT p.id,
+        p.name AS product_name,
+        COALESCE(c.name, 'Uncategorized') AS category,
+        COALESCE(SUM(CASE WHEN s.type = 'IN' THEN s.quantity ELSE -s.quantity END), 0) AS stock_qty,
+        p.cost_price,
+        p.selling_price,
+        COALESCE(SUM(CASE WHEN s.type = 'IN' THEN s.quantity ELSE -s.quantity END), 0) * p.cost_price AS stock_value
+      FROM products p
+      LEFT JOIN categories c ON p.category_id = c.id
+      LEFT JOIN stock_entries s ON p.id = s.product_id
+      GROUP BY p.id, p.name, c.name, p.cost_price, p.selling_price
+      ORDER BY p.name ASC
+    `)
+    return res.rows.map(row => ({
+      ...row,
+      stock_qty: Number(row.stock_qty),
+      cost_price: Number(row.cost_price),
+      selling_price: Number(row.selling_price),
+      stock_value: Number(row.stock_value),
+    }))
+  }
+
+  const salesQuery = `
+    SELECT DATE(i.created_at) as date,
+      SUM(i.total) as revenue,
+      SUM(i.discount) as total_discount,
+      COUNT(DISTINCT i.id) as invoices_count,
+      COALESCE(SUM(ii.quantity * p.cost_price), 0) as total_cost,
+      SUM(i.total) - COALESCE(SUM(ii.quantity * p.cost_price), 0) as profit
+    FROM invoices i
+    LEFT JOIN invoice_items ii ON ii.invoice_id = i.id
+    LEFT JOIN products p ON ii.product_id = p.id
+    WHERE i.created_at >= $1 AND i.created_at <= $2 AND i.status = 'COMPLETED'
+    GROUP BY DATE(i.created_at)
+    ORDER BY DATE(i.created_at) ASC
+  `
+
+  const productsQuery = `
+    SELECT p.id,
+      p.name as product_name,
+      COALESCE(c.name, 'Uncategorized') as category,
+      SUM(ii.quantity) as qty_sold,
+      SUM(ii.line_total) as revenue,
+      COALESCE(SUM(ii.quantity * p.cost_price), 0) as total_cost,
+      SUM(ii.line_total) - COALESCE(SUM(ii.quantity * p.cost_price), 0) as profit
+    FROM invoice_items ii
+    JOIN products p ON ii.product_id = p.id
+    LEFT JOIN categories c ON p.category_id = c.id
+    JOIN invoices i ON ii.invoice_id = i.id
+    WHERE i.created_at >= $1 AND i.created_at <= $2 AND i.status = 'COMPLETED'
+    GROUP BY p.id, p.name, c.name
+    ORDER BY qty_sold DESC
+  `
+
+  const categoriesQuery = `
+    SELECT COALESCE(c.name, 'Uncategorized') as category,
+      SUM(ii.quantity) as qty_sold,
+      SUM(ii.line_total) as revenue,
+      COALESCE(SUM(ii.quantity * p.cost_price), 0) as total_cost,
+      SUM(ii.line_total) - COALESCE(SUM(ii.quantity * p.cost_price), 0) as profit,
+      COUNT(DISTINCT i.id) as bills
+    FROM invoice_items ii
+    JOIN products p ON ii.product_id = p.id
+    LEFT JOIN categories c ON p.category_id = c.id
+    JOIN invoices i ON ii.invoice_id = i.id
+    WHERE i.created_at >= $1 AND i.created_at <= $2 AND i.status = 'COMPLETED'
+    GROUP BY COALESCE(c.name, 'Uncategorized')
+    ORDER BY revenue DESC
+  `
+
+  if (reportType === 'sales') {
+    const res = await pool.query(salesQuery, [startDate, endDate + ' 23:59:59'])
+    return res.rows.map(row => ({
+      date: row.date,
+      revenue: Number(row.revenue),
+      total_discount: Number(row.total_discount),
+      invoices_count: Number(row.invoices_count),
+      total_cost: Number(row.total_cost),
+      profit: Number(row.profit),
+    }))
+  }
+
+  if (reportType === 'products') {
+    const res = await pool.query(productsQuery, [startDate, endDate + ' 23:59:59'])
+    return res.rows.map(row => ({
+      product_name: row.product_name,
+      category: row.category,
+      qty_sold: Number(row.qty_sold),
+      revenue: Number(row.revenue),
+      total_cost: Number(row.total_cost),
+      profit: Number(row.profit),
+    }))
+  }
+
+  if (reportType === 'categories') {
+    const res = await pool.query(categoriesQuery, [startDate, endDate + ' 23:59:59'])
+    return res.rows.map(row => ({
+      category: row.category,
+      qty_sold: Number(row.qty_sold),
+      revenue: Number(row.revenue),
+      total_cost: Number(row.total_cost),
+      profit: Number(row.profit),
+      bills: Number(row.bills),
+    }))
+  }
+
+  return []
+})
+
+ipcMain.handle('open-external', async (event, url) => {
+  if (!url || typeof url !== 'string') {
+    throw new Error('Invalid URL for external opening')
+  }
+  await shell.openExternal(url)
+  return { success: true }
 })
 
 ipcMain.handle('db-get-kpis', async () => {

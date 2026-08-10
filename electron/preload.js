@@ -51,6 +51,9 @@ contextBridge.exposeInMainWorld('api', {
   // ---- Printing ------------------------------------------------------
   getSystemPrinters: () => ipcRenderer.invoke('get-system-printers'),
   printDocument: (data) => ipcRenderer.invoke('print-document', data),
+
+  // ---- External Links ------------------------------------------------
+  openExternal: (url) => ipcRenderer.invoke('open-external', url),
 })
 window.addEventListener('DOMContentLoaded', () => {
   // No additional preload logic needed for now.

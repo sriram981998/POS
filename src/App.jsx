@@ -1,10 +1,17 @@
 import React, { useEffect, useState } from 'react';
 import { BrowserRouter as Router, Routes, Route, Link, useLocation } from 'react-router-dom';
-import { Box, CssBaseline, AppBar, Toolbar, Typography, Drawer, List, ListItemButton, ListItemIcon, ListItemText, Divider, Avatar, Button, Paper } from '@mui/material';
-import { ThemeProvider, createTheme } from '@mui/material/styles';
+import {
+  Box, CssBaseline, AppBar, Toolbar, Typography, Drawer, List,
+  ListItemButton, ListItemIcon, ListItemText, Divider, Avatar, Button, Tooltip, Badge, IconButton
+} from '@mui/material';
+import { ThemeProvider, createTheme, alpha } from '@mui/material/styles';
 import themeOptions from './theme';
-import { Dashboard, Inventory2, LocalOffer, BarChart, Settings as SettingsIcon, Logout, Shield } from '@mui/icons-material';
+import {
+  Dashboard, Inventory2, LocalOffer, BarChart,
+  Settings as SettingsIcon, Logout, Shield
+} from '@mui/icons-material';
 import { useStore } from './store';
+import logoImage from './assets/logo.png';
 
 import Billing from './pages/Billing';
 import Inventory from './pages/Inventory';
@@ -14,155 +21,194 @@ import Settings from './pages/Settings';
 import LoginModal from './components/PinLoginModal';
 import ThemeToggle from './components/ThemeToggle';
 
-const drawerWidth = 280;
+const DRAWER_WIDTH = 260;
 
-function Sidebar() {
+// ---- Brand colours (from logo) ----
+const BRAND_ORANGE = '#C8601A';
+const BRAND_DARK = '#4B1E0B';
+
+function Sidebar({ muiMode }) {
   const location = useLocation();
   const { logout, currentUser } = useStore();
+  const isDark = muiMode === 'dark';
 
   const baseItems = [
-    { path: '/', name: 'Billing', icon: Dashboard },
-    { path: '/inventory', name: 'Inventory', icon: Inventory2 },
+    { path: '/', name: 'Billing', icon: Dashboard, label: 'POS & Checkout' },
+    { path: '/inventory', name: 'Inventory', icon: Inventory2, label: 'Products & Stock' },
   ];
-
   const adminItems = [
-    { path: '/pricing', name: 'Pricing', icon: LocalOffer },
-    { path: '/reports', name: 'Reports', icon: BarChart },
-    { path: '/settings', name: 'Settings', icon: SettingsIcon },
+    { path: '/pricing', name: 'Pricing', icon: LocalOffer, label: 'Discounts' },
+    { path: '/reports', name: 'Reports', icon: BarChart, label: 'Analytics' },
+    { path: '/settings', name: 'Settings', icon: SettingsIcon, label: 'Configuration' },
   ];
-
   const navItems = currentUser?.role === 'Admin' ? [...baseItems, ...adminItems] : baseItems;
+
+  const sidebarBg = isDark ? '#0f1724' : '#FFFFFF';
+  const activeColor = BRAND_ORANGE;
 
   return (
     <Drawer
       variant="permanent"
-      sx={(theme) => ({
-        width: drawerWidth,
+      sx={{
+        width: DRAWER_WIDTH,
         flexShrink: 0,
         '& .MuiDrawer-paper': {
-          width: drawerWidth,
+          width: DRAWER_WIDTH,
           boxSizing: 'border-box',
-          backgroundColor: theme.palette.mode === 'dark' ? '#071029' : theme.palette.background.paper,
-          color: theme.palette.mode === 'dark' ? '#fff' : theme.palette.text.primary,
-          borderRight: `1px solid ${theme.palette.divider}`,
+          background: sidebarBg,
+          borderRight: isDark ? '1px solid rgba(255,255,255,0.08)' : '1px solid rgba(0,0,0,0.08)',
+          display: 'flex',
+          flexDirection: 'column',
         },
-      })}
+      }}
     >
-      <Toolbar sx={{ px: 3, py: 2 }}>
-        <Box>
-          <Typography variant="h6" sx={{ color: theme => theme.palette.mode === 'dark' ? '#fff' : 'text.primary', fontWeight: 700 }}>
-            Clothes Shop
-          </Typography>
-          <Typography variant="body2" sx={{ color: theme => theme.palette.mode === 'dark' ? 'rgba(255,255,255,0.7)' : 'text.secondary' }}>
-            POS Dashboard
-          </Typography>
-        </Box>
-      </Toolbar>
-      <Divider sx={{ borderColor: theme => theme.palette.mode === 'dark' ? 'rgba(255,255,255,0.12)' : 'divider' }} />
-      <List sx={{ px: 1, py: 1 }}>
-        {navItems.map((item) => {
+      {/* Brand Header */}
+      <Box sx={{
+        px: 2.5, py: 2.5,
+        background: isDark
+          ? `linear-gradient(135deg, #1a0e04 0%, #2d1507 100%)`
+          : `linear-gradient(135deg, ${BRAND_DARK} 0%, ${BRAND_ORANGE} 100%)`,
+        display: 'flex', alignItems: 'center', gap: 1.5,
+      }}>
+        {/* Logo Image */}
+        <img 
+          src={logoImage}
+          alt="Sri Ambica Collections Logo"
+          style={{
+            maxHeight: '56px',
+            maxWidth: '56px',
+            objectFit: 'contain',
+            flexShrink: 0,
+          }}
+        />
+      </Box>
+
+      {/* Store info strip */}
+      <Box sx={{ px: 2.5, py: 1, bgcolor: isDark ? '#1a0a02' : alpha(BRAND_ORANGE, 0.08), borderBottom: `1px solid ${isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)'}` }}>
+        <Typography variant="caption" sx={{ color: isDark ? 'rgba(255,255,255,0.5)' : BRAND_DARK, display: 'block', lineHeight: 1.4 }}>
+          B.H Road, Tarikere — 577228
+        </Typography>
+        <Typography variant="caption" sx={{ color: isDark ? 'rgba(255,255,255,0.4)' : 'text.secondary', fontSize: '0.65rem' }}>
+          Mob: 6360619601
+        </Typography>
+      </Box>
+
+      {/* Nav items */}
+      <List sx={{ px: 1.5, py: 1.5, flex: 1 }}>
+        <Typography variant="overline" sx={{ px: 1, pb: 0.5, display: 'block', color: 'text.secondary', fontSize: '0.6rem', letterSpacing: 1 }}>
+          Menu
+        </Typography>
+        {navItems.map(item => {
           const isActive = location.pathname === item.path;
-          const ItemIcon = item.icon;
+          const Icon = item.icon;
           return (
             <ListItemButton
               key={item.path}
               component={Link}
               to={item.path}
               selected={isActive}
-              sx={(theme) => ({
-                mb: 1,
-                borderRadius: 2,
-                color: theme.palette.mode === 'dark' ? '#fff' : 'text.primary',
-                '&.Mui-selected': {
-                  backgroundColor: theme.palette.action.selected,
+              sx={{
+                mb: 0.5, borderRadius: 2, px: 1.5,
+                color: isActive ? '#fff' : 'text.primary',
+                background: isActive
+                  ? `linear-gradient(135deg, ${BRAND_ORANGE} 0%, ${BRAND_DARK} 100%)`
+                  : 'transparent',
+                boxShadow: isActive ? `0 4px 14px ${alpha(BRAND_ORANGE, 0.4)}` : 'none',
+                '&:hover': {
+                  background: isActive
+                    ? `linear-gradient(135deg, ${BRAND_ORANGE} 0%, ${BRAND_DARK} 100%)`
+                    : isDark ? 'rgba(255,255,255,0.05)' : alpha(BRAND_ORANGE, 0.08),
                 },
-              })}
+                '&.Mui-selected': { background: `linear-gradient(135deg, ${BRAND_ORANGE} 0%, ${BRAND_DARK} 100%)` },
+                transition: 'all 0.2s',
+              }}
             >
-              <ListItemIcon sx={{ color: theme => theme.palette.mode === 'dark' ? '#fff' : 'text.primary' }}>
-                <ItemIcon />
+              <ListItemIcon sx={{ color: isActive ? '#fff' : BRAND_ORANGE, minWidth: 38 }}>
+                <Icon fontSize="small" />
               </ListItemIcon>
-              <ListItemText primary={item.name} />
+              <ListItemText
+                primary={item.name}
+                secondary={item.label}
+                primaryTypographyProps={{ fontWeight: isActive ? 700 : 500, fontSize: '0.875rem' }}
+                secondaryTypographyProps={{ fontSize: '0.65rem', color: isActive ? 'rgba(255,255,255,0.7)' : 'text.secondary' }}
+              />
             </ListItemButton>
           );
         })}
       </List>
-      <Box sx={{ flexGrow: 1 }} />
-      <Box sx={{ p: 3 }}>
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 2 }}>
-          <Avatar sx={{ bgcolor: theme => theme.palette.mode === 'dark' ? '#6366f1' : 'primary.main' }}>{currentUser?.name?.charAt(0) || 'U'}</Avatar>
-          <Box>
-            <Typography variant="body2" sx={{ color: theme => theme.palette.mode === 'dark' ? '#fff' : 'text.primary', fontWeight: 600 }}>
-              {currentUser?.name || 'Guest'}
-            </Typography>
-            <Typography variant="caption" sx={{ color: theme => theme.palette.mode === 'dark' ? 'rgba(255,255,255,0.7)' : 'text.secondary' }}>
-              {currentUser?.role || 'User'}
-            </Typography>
+
+      {/* User + Logout */}
+      <Box sx={{ p: 2, borderTop: isDark ? '1px solid rgba(255,255,255,0.08)' : '1px solid rgba(0,0,0,0.08)' }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 1.5 }}>
+          <Avatar sx={{ bgcolor: BRAND_ORANGE, width: 36, height: 36, fontSize: '0.9rem', fontWeight: 700 }}>
+            {currentUser?.name?.charAt(0) || 'U'}
+          </Avatar>
+          <Box sx={{ flex: 1, minWidth: 0 }}>
+            <Typography variant="body2" fontWeight={600} noWrap>{currentUser?.name || 'Guest'}</Typography>
+            <Typography variant="caption" color="text.secondary">{currentUser?.role || 'User'}</Typography>
           </Box>
+          <Tooltip title="Sign Out">
+            <IconButton size="small" onClick={logout} sx={{ color: 'text.secondary', '&:hover': { color: 'error.main' } }}>
+              <Logout fontSize="small" />
+            </IconButton>
+          </Tooltip>
         </Box>
-        <Button
-          variant="contained"
-          fullWidth
-          startIcon={<Logout />}
-          onClick={logout}
-          sx={(theme) => ({
-            textTransform: 'none',
-            bgcolor: theme.palette.mode === 'dark' ? '#fff' : 'grey.200',
-            color: theme.palette.mode === 'dark' ? '#0f172a' : 'text.primary',
-            '&:hover': { bgcolor: theme.palette.mode === 'dark' ? '#f8fafc' : 'grey.300' },
-            boxShadow: 'none',
-          })}
-        >
-          Sign Out
-        </Button>
       </Box>
     </Drawer>
   );
 }
 
-function MainLayout({ children }) {
+function MainLayout({ children, muiMode }) {
   const [time, setTime] = React.useState(new Date());
+  const location = useLocation();
 
   useEffect(() => {
     const timer = setInterval(() => setTime(new Date()), 1000);
     return () => clearInterval(timer);
   }, []);
 
+  const pageNames = {
+    '/': 'Billing & Checkout',
+    '/inventory': 'Inventory Management',
+    '/pricing': 'Pricing & Discounts',
+    '/reports': 'Reports & Analytics',
+    '/settings': 'Settings',
+  };
+
   return (
     <Box sx={{ display: 'flex', minHeight: '100vh' }}>
       <CssBaseline />
-      <Sidebar />
-      <Box component="main" sx={{ flexGrow: 1, bgcolor: 'background.default', color: 'text.primary', minHeight: '100vh' }}>
+      <Sidebar muiMode={muiMode} />
+      <Box component="main" sx={{ flexGrow: 1, bgcolor: 'background.default', color: 'text.primary', minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
         <AppBar
-          position="fixed"
+          position="sticky"
           elevation={0}
-          sx={(theme) => ({
-            width: `calc(100% - ${drawerWidth}px)`,
-            ml: `${drawerWidth}px`,
-            backgroundColor: theme.palette.background.paper,
+          sx={theme => ({
+            bgcolor: theme.palette.background.paper,
             borderBottom: `1px solid ${theme.palette.divider}`,
             color: theme.palette.text.primary,
           })}
         >
-          <Toolbar sx={{ justifyContent: 'space-between' }}>
+          <Toolbar sx={{ justifyContent: 'space-between', minHeight: 56 }}>
             <Box>
-              <Typography variant="h6" sx={{ fontWeight: 700 }}>
-                Point of Sale
+              <Typography variant="h6" fontWeight={700} sx={{ lineHeight: 1.2 }}>
+                {pageNames[location.pathname] || 'POS'}
               </Typography>
-              <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-                Quick billing, inventory, and store management.
+              <Typography variant="caption" color="text.secondary">
+                Sri Ambica Collections — B.H Road, Tarikere
               </Typography>
             </Box>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-              <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-                {time.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })} •{' '}
-                {time.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}
+              <Typography variant="body2" color="text.secondary" sx={{ display: { xs: 'none', md: 'block' } }}>
+                {time.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}
+                {' • '}
+                {time.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
               </Typography>
               <ThemeToggle />
             </Box>
           </Toolbar>
         </AppBar>
-        <Toolbar />
-        <Box sx={{ p: 4 }}>{children}</Box>
+        <Box sx={{ flex: 1, p: 3 }}>{children}</Box>
       </Box>
     </Box>
   );
@@ -171,14 +217,12 @@ function MainLayout({ children }) {
 function UnauthorizedView() {
   return (
     <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: 'calc(100vh - 64px)', px: 3 }}>
-      <Box sx={(theme) => ({ borderRadius: 4, border: `1px solid ${theme.palette.divider}`, bgcolor: 'background.paper', p: 6, textAlign: 'center', boxShadow: '0 10px 30px rgba(15, 23, 42, 0.08)' })}>
+      <Box sx={theme => ({ borderRadius: 4, border: `1px solid ${theme.palette.divider}`, bgcolor: 'background.paper', p: 6, textAlign: 'center', maxWidth: 420, boxShadow: '0 10px 40px rgba(0,0,0,0.08)' })}>
         <Box sx={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 72, height: 72, borderRadius: '50%', bgcolor: 'error.light', color: 'error.dark', mb: 3 }}>
           <Shield sx={{ fontSize: 32 }} />
         </Box>
-        <Typography variant="h5" sx={{ fontWeight: 700, mb: 1 }}>
-          Access Restricted
-        </Typography>
-        <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+        <Typography variant="h5" fontWeight={700} mb={1}>Access Restricted</Typography>
+        <Typography variant="body2" color="text.secondary">
           This section is only available to Admin users. Please return to Billing or contact an administrator.
         </Typography>
       </Box>
@@ -187,46 +231,39 @@ function UnauthorizedView() {
 }
 
 export default function App() {
-
   const { currentUser, loadSettings } = useStore();
   const [muiMode, setMuiMode] = useState(() => {
     try {
-      const saved = localStorage.getItem('theme')
-      if (saved) return saved
-      return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
-    } catch (e) {
-      return 'light'
-    }
-  })
+      const saved = localStorage.getItem('theme');
+      if (saved) return saved;
+      return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    } catch { return 'light'; }
+  });
+
+  useEffect(() => { loadSettings(); }, [loadSettings]);
 
   useEffect(() => {
-    loadSettings();
-  }, [loadSettings]);
+    const handler = (e) => setMuiMode(e.detail || localStorage.getItem('theme') || 'light');
+    window.addEventListener('app-theme-changed', handler);
+    return () => window.removeEventListener('app-theme-changed', handler);
+  }, []);
 
-  useEffect(() => {
-    const handler = (e) => setMuiMode(e.detail || localStorage.getItem('theme') || 'light')
-    window.addEventListener('app-theme-changed', handler)
-    return () => window.removeEventListener('app-theme-changed', handler)
-  }, [])
+  const muiTheme = createTheme(muiMode === 'dark' ? themeOptions.darkThemeOptions : themeOptions.lightThemeOptions);
 
-  const muiTheme = createTheme(muiMode === 'dark' ? themeOptions.darkThemeOptions : themeOptions.lightThemeOptions)
-
-  if (!currentUser) {
-    return <LoginModal />;
-  }
+  if (!currentUser) return <LoginModal />;
 
   return (
     <ThemeProvider theme={muiTheme}>
       <CssBaseline />
       <Router>
-        <MainLayout>
+        <MainLayout muiMode={muiMode}>
           <Routes>
-          <Route path="/" element={<Billing />} />
-          <Route path="/inventory" element={<Inventory />} />
-          <Route path="/pricing" element={currentUser.role === 'Admin' ? <Pricing /> : <UnauthorizedView />} />
-          <Route path="/reports" element={currentUser.role === 'Admin' ? <Reports /> : <UnauthorizedView />} />
-          <Route path="/settings" element={currentUser.role === 'Admin' ? <Settings /> : <UnauthorizedView />} />
-          <Route path="*" element={<Billing />} />
+            <Route path="/" element={<Billing />} />
+            <Route path="/inventory" element={<Inventory />} />
+            <Route path="/pricing" element={currentUser.role === 'Admin' ? <Pricing /> : <UnauthorizedView />} />
+            <Route path="/reports" element={currentUser.role === 'Admin' ? <Reports /> : <UnauthorizedView />} />
+            <Route path="/settings" element={currentUser.role === 'Admin' ? <Settings /> : <UnauthorizedView />} />
+            <Route path="*" element={<Billing />} />
           </Routes>
         </MainLayout>
       </Router>

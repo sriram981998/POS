@@ -13,7 +13,6 @@
     "start": "npm run electron:dev"
   },
   "dependencies": {
-    "express": "^4.18.2",
     "@emotion/react": "^11.13.3",
     "@emotion/styled": "^11.13.3",
     "@mui/icons-material": "^5.16.5",
@@ -21,23 +20,24 @@
     "bwip-js": "^4.11.2",
     "date-fns": "^4.4.0",
     "dotenv": "^17.4.2",
-    "electron": "^30.0.0",
+    "electron": "^43.3.0",
+    "express": "^4.18.2",
     "lucide-react": "^1.27.0",
     "pg": "^8.22.0",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
-    "sql.js": "^1.8.0",
-    "react-router-dom": "^6.16.0"
+    "react-router-dom": "^7.18.2",
+    "sql.js": "^1.8.0"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.3",
-    "@vitejs/plugin-react": "^4.2.1",
+    "@vitejs/plugin-react": "^5.0.0",
     "autoprefixer": "^10.5.4",
     "concurrently": "^8.2.2",
     "electron-builder": "^26.15.3",
     "postcss": "^8.5.23",
     "tailwindcss": "^4.3.3",
-    "vite": "^5.2.0",
+    "vite": "^6.4.3",
     "wait-on": "^7.2.0",
     "zustand": "^4.5.0"
   }

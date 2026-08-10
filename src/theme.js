@@ -71,12 +71,12 @@ const components = {
 export const lightThemeOptions = {
   palette: {
     mode: 'light',
-    primary: { main: '#4f46e5', light: '#818cf8', dark: '#3730a3', contrastText: '#ffffff' },
+    primary: { main: '#C8601A', light: '#E07A3C', dark: '#4B1E0B', contrastText: '#ffffff' },
     secondary: { main: '#10b981', light: '#34d399', dark: '#059669', contrastText: '#ffffff' },
     background: { default: '#f8fafc', paper: '#ffffff' },
-    text: { primary: '#0f172a', secondary: '#64748b' },
-    divider: 'rgba(15, 23, 42, 0.08)',
-    action: { selected: 'rgba(79, 70, 229, 0.08)', hover: 'rgba(15, 23, 42, 0.04)' },
+    text: { primary: '#1a0a02', secondary: '#64748b' },
+    divider: 'rgba(75, 30, 11, 0.1)',
+    action: { selected: 'rgba(200, 96, 26, 0.1)', hover: 'rgba(200, 96, 26, 0.05)' },
   },
   typography,
   shape,

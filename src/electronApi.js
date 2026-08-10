@@ -55,6 +55,7 @@ const api = (() => {
             ...product,
             id: state.nextProductId++,
             stock_quantity: Number(product.stock_quantity || 0),
+            min_price: Number(product.min_price || 0),
           }
           state.products.push(newProduct)
           return { id: newProduct.id }
@@ -241,6 +242,85 @@ const api = (() => {
           }
           return Object.values(report);
         },
+        getReportData: async ({ reportType, startDate, endDate }) => {
+          const report = [];
+          const filteredInvoices = state.invoices.filter((inv) => inv.status === 'COMPLETED');
+
+          const fromDate = new Date(startDate)
+          const toDate = new Date(endDate)
+          toDate.setHours(23, 59, 59, 999)
+
+          const invoiceMatchesDate = (inv) => {
+            const invDate = new Date(inv.created_at)
+            return invDate >= fromDate && invDate <= toDate
+          }
+
+          if (reportType === 'sales') {
+            const grouped = {}
+            for (const inv of filteredInvoices.filter(invoiceMatchesDate)) {
+              const date = inv.created_at.split('T')[0]
+              grouped[date] = grouped[date] || { date, revenue: 0, total_cost: 0, profit: 0, total_discount: 0, invoices_count: 0 }
+              grouped[date].revenue += inv.total
+              grouped[date].total_discount += inv.discount || 0
+              grouped[date].invoices_count += 1
+              if (Array.isArray(inv.items)) {
+                grouped[date].total_cost += inv.items.reduce((sum, item) => sum + ((item.product?.cost_price || 0) * item.quantity), 0)
+              }
+              grouped[date].profit = grouped[date].revenue - grouped[date].total_cost
+            }
+            return Object.values(grouped)
+          }
+
+          if (reportType === 'products') {
+            const grouped = {}
+            for (const inv of filteredInvoices.filter(invoiceMatchesDate)) {
+              for (const item of inv.items) {
+                const id = item.product?.id || item.productId
+                const name = item.product?.name || item.name || 'Product'
+                const category = item.product?.category || 'Uncategorized'
+                grouped[id] = grouped[id] || { product_name: name, category, qty_sold: 0, revenue: 0, total_cost: 0, profit: 0 }
+                grouped[id].qty_sold += item.quantity
+                grouped[id].revenue += item.line_total || item.product?.selling_price * item.quantity || 0
+                grouped[id].total_cost += (item.product?.cost_price || 0) * item.quantity
+                grouped[id].profit = grouped[id].revenue - grouped[id].total_cost
+              }
+            }
+            return Object.values(grouped)
+          }
+
+          if (reportType === 'categories') {
+            const grouped = {}
+            for (const inv of filteredInvoices.filter(invoiceMatchesDate)) {
+              for (const item of inv.items) {
+                const category = item.product?.category || 'Uncategorized'
+                grouped[category] = grouped[category] || { category, qty_sold: 0, revenue: 0, total_cost: 0, profit: 0, bills: 0 }
+                grouped[category].qty_sold += item.quantity
+                grouped[category].revenue += item.line_total || item.product?.selling_price * item.quantity || 0
+                grouped[category].total_cost += (item.product?.cost_price || 0) * item.quantity
+              }
+            }
+            for (const inv of filteredInvoices.filter(invoiceMatchesDate)) {
+              const categories = new Set((inv.items || []).map((item) => item.product?.category || 'Uncategorized'))
+              categories.forEach((category) => {
+                grouped[category].bills += 1
+              })
+            }
+            return Object.values(grouped)
+          }
+
+          if (reportType === 'stock') {
+            return state.products.map((product) => ({
+              product_name: product.name,
+              category: product.category || 'Uncategorized',
+              stock_qty: Number(product.stock_quantity || 0),
+              cost_price: Number(product.cost_price || 0),
+              selling_price: Number(product.selling_price || 0),
+              stock_value: (Number(product.stock_quantity || 0) * Number(product.cost_price || 0)),
+            }))
+          }
+
+          return report
+        },
         getTopProducts: async () => {
           const products = {};
           for (const inv of state.invoices) {
@@ -279,6 +359,13 @@ const api = (() => {
           { name: 'Mock Thermal', displayName: 'Mock Thermal', isDefault: false }
         ],
         printDocument: async () => ({ success: true }),
+        openExternal: async (url) => {
+          if (!url || typeof url !== 'string') {
+            throw new Error('Invalid URL')
+          }
+          window.open(url, '_blank')
+          return { success: true }
+        },
       }
       return mock
     }
