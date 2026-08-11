@@ -18,7 +18,7 @@ module.exports = async function initDb(pool) {
       name VARCHAR(255) NOT NULL,
       category_id INTEGER,
       sku VARCHAR(100),
-      barcode VARCHAR(100) UNIQUE,
+      barcode VARCHAR(100),
       size VARCHAR(50),
       color VARCHAR(50),
       cost_price DECIMAL NOT NULL DEFAULT 0,
@@ -28,6 +28,12 @@ module.exports = async function initDb(pool) {
       created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updated_at TIMESTAMP
     );
+  `);
+
+  // Create a partial unique index on barcode that allows multiple NULLs
+  await pool.query(`
+    CREATE UNIQUE INDEX IF NOT EXISTS products_barcode_unique_idx
+    ON products (barcode) WHERE barcode IS NOT NULL;
   `);
 
   // Stock entries – records IN/OUT movements

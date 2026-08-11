@@ -15,15 +15,15 @@ import { useStore } from '../store'
 import { attachBarcodeListener } from '../barcode/scanner'
 
 // ---------- Price Code Encoder ----------
-const PRICE_CODE_MAP = { 1: 'A', 2: 'M', 3: 'B', 4: 'I', 5: 'K', 6: 'a', 7: 'T', 8: 'E', 9: 'X', 0: 't' }
+const PRICE_CODE_MAP = { '1': 'A', '2': 'M', '3': 'B', '4': 'I', '5': 'K', '6': 'a', '7': 'T', '8': 'E', '9': 'X', '0': 't' }
 function encodePriceCode(amount) {
   const str = String(Math.round(Number(amount) || 0))
-  return str.split('').map(d => PRICE_CODE_MAP[Number(d)] || d).join('')
+  return str.split('').map(d => PRICE_CODE_MAP[d] || d).join('')
 }
-function buildPriceLabel(costPrice, minPrice) {
-  const costCode = encodePriceCode(costPrice)
+function buildPriceLabel(sellingPrice, minPrice) {
+  const sellingCode = encodePriceCode(sellingPrice)
   const minCode = encodePriceCode(minPrice)
-  return `${costCode}/${minCode}`
+  return `${sellingCode}/${minCode}`
 }
 
 // ---------- SKU Generator ----------
@@ -172,7 +172,7 @@ export default function Inventory() {
   }, [form.name, form.category_id, categories])
 
   // Price code label
-  const priceLabel = useMemo(() => buildPriceLabel(form.cost_price, form.min_price), [form.cost_price, form.min_price])
+  const priceLabel = useMemo(() => buildPriceLabel(form.selling_price, form.min_price), [form.selling_price, form.min_price])
 
   useEffect(() => {
     if (isModalOpen && !form.id) {
@@ -288,7 +288,7 @@ export default function Inventory() {
               {filteredProducts.map(p => {
                 const isLow = Number(p.stock_quantity) > 0 && Number(p.stock_quantity) <= Number(p.reorder_level)
                 const isOut = Number(p.stock_quantity) <= 0
-                const pLabel = buildPriceLabel(p.cost_price, p.min_price)
+                const pLabel = buildPriceLabel(p.selling_price, p.min_price)
                 return (
                   <TableRow key={p.id} hover>
                     <TableCell>
@@ -487,14 +487,14 @@ export default function Inventory() {
             <Stack spacing={2}>
               <BarcodeDisplay
                 value={barcodeProduct.barcode || barcodeProduct.sku}
-                priceLabel={buildPriceLabel(barcodeProduct.cost_price, barcodeProduct.min_price)}
+                priceLabel={buildPriceLabel(barcodeProduct.selling_price, barcodeProduct.min_price)}
                 productName={barcodeProduct.name}
               />
               <Box sx={{ bgcolor: 'background.default', p: 2, borderRadius: 2, border: '1px solid', borderColor: 'divider' }}>
                 <Grid container spacing={1} sx={{ fontSize: '0.8rem' }}>
                   <Grid item xs={6}><Typography variant="caption" color="text.secondary">SKU</Typography><Typography variant="body2" fontWeight={600} sx={{ fontFamily: 'monospace' }}>{barcodeProduct.sku}</Typography></Grid>
                   <Grid item xs={6}><Typography variant="caption" color="text.secondary">MRP</Typography><Typography variant="body2" fontWeight={700} color="primary">₹{Number(barcodeProduct.selling_price).toFixed(2)}</Typography></Grid>
-                  <Grid item xs={6}><Typography variant="caption" color="text.secondary">Cost Code</Typography><Typography variant="body2" fontWeight={600} sx={{ fontFamily: 'monospace', letterSpacing: 1 }}>{buildPriceLabel(barcodeProduct.cost_price, barcodeProduct.min_price)}</Typography></Grid>
+                  <Grid item xs={6}><Typography variant="caption" color="text.secondary">Price Code</Typography><Typography variant="body2" fontWeight={600} sx={{ fontFamily: 'monospace', letterSpacing: 1 }}>{buildPriceLabel(barcodeProduct.selling_price, barcodeProduct.min_price)}</Typography></Grid>
                   <Grid item xs={6}><Typography variant="caption" color="text.secondary">Min Price</Typography><Typography variant="body2">{barcodeProduct.min_price > 0 ? `₹${Number(barcodeProduct.min_price).toFixed(2)}` : '—'}</Typography></Grid>
                 </Grid>
               </Box>
@@ -507,7 +507,7 @@ export default function Inventory() {
             if (barcodeProduct) {
               printBarcodeLabel({
                 sku: barcodeProduct.barcode || barcodeProduct.sku,
-                priceLabel: buildPriceLabel(barcodeProduct.cost_price, barcodeProduct.min_price),
+                priceLabel: buildPriceLabel(barcodeProduct.selling_price, barcodeProduct.min_price),
                 productName: barcodeProduct.name,
                 sellingPrice: Number(barcodeProduct.selling_price).toFixed(2),
                 size: barcodeProduct.size,

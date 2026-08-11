@@ -480,11 +480,81 @@ const api = (() => {
     getSalesReport: async (dates) => fetchJson(`${apiBaseUrl}/api/sales-report?startDate=${encodeURIComponent(dates.startDate)}&endDate=${encodeURIComponent(dates.endDate)}`),
     getTopProducts: async () => fetchJson(`${apiBaseUrl}/api/top-products`),
     getKpis: async () => fetchJson(`${apiBaseUrl}/api/kpis`),
-    getSystemPrinters: async () => fetchJson(`${apiBaseUrl}/api/system-printers`),
-    printDocument: async (data) => fetchJson(`${apiBaseUrl}/api/print-document`, {
-      method: 'POST',
-      body: JSON.stringify(data),
-    }),
+    getSystemPrinters: async () => {
+      // Try IPC first if available
+      if (window.api && window.api.getSystemPrinters) {
+        return window.api.getSystemPrinters()
+      }
+      return fetchJson(`${apiBaseUrl}/api/system-printers`)
+    },
+    printDocument: async (data) => {
+      // Use IPC (window.api) if available in Electron. The backend's print
+      // endpoint is intentionally only a development stub, so using it here
+      // made browser-mode checkout report success without ever showing a dialog.
+      if (window.api && window.api.printDocument) {
+        console.log('[electronApi] Using IPC for printDocument')
+        return window.api.printDocument(data)
+      }
+
+      console.log('[electronApi] Using browser print dialog')
+      if (!data?.html) {
+        throw new Error('No printable document was provided')
+      }
+
+      return new Promise((resolve, reject) => {
+        const frame = document.createElement('iframe')
+        const documentUrl = URL.createObjectURL(new Blob([data.html], { type: 'text/html' }))
+        let cleanedUp = false
+
+        const cleanup = () => {
+          if (cleanedUp) return
+          cleanedUp = true
+          frame.remove()
+          URL.revokeObjectURL(documentUrl)
+        }
+
+        frame.style.display = 'none'
+        frame.onload = () => {
+          const printWindow = frame.contentWindow
+          if (!printWindow) {
+            cleanup()
+            reject(new Error('Unable to open the browser print dialog'))
+            return
+          }
+
+          printWindow.onafterprint = () => {
+            cleanup()
+            resolve({ success: true })
+          }
+
+          try {
+            printWindow.focus()
+            printWindow.print()
+            // Some browsers do not dispatch afterprint consistently.
+            setTimeout(() => {
+              cleanup()
+              resolve({ success: true })
+            }, 1000)
+          } catch (error) {
+            cleanup()
+            reject(error)
+          }
+        }
+        frame.src = documentUrl
+        document.body.appendChild(frame)
+      })
+    },
+    openExternal: async (url) => {
+      if (!url || typeof url !== 'string') {
+        throw new Error('Invalid URL for external opening')
+      }
+      // Use window.api if available (Electron), otherwise fall back to window.open
+      if (window.api && window.api.openExternal) {
+        return window.api.openExternal(url)
+      }
+      window.open(url, '_blank')
+      return { success: true }
+    },
   }
 
 })()

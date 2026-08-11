@@ -21,6 +21,9 @@ export async function printInvoiceNormal(invoiceModel, settings = {}) {
           .totals { width: 300px; margin-left: auto; }
           .totals-row { display: flex; justify-content: space-between; padding: 8px 0; font-size: 14px; }
           .totals-row.bold { font-weight: bold; font-size: 18px; border-top: 2px solid #333; padding-top: 12px; }
+          .savings { background: #e8f5e9; border: 2px solid #4caf50; border-radius: 4px; padding: 12px; margin: 12px 0; text-align: center; }
+          .savings-text { font-size: 16px; color: #2e7d32; font-weight: bold; margin: 0; }
+          .savings-amount { font-size: 20px; color: #1b5e20; font-weight: bold; margin: 4px 0; }
         </style>
       </head>
       <body>
@@ -72,6 +75,12 @@ export async function printInvoiceNormal(invoiceModel, settings = {}) {
             <span>Discount</span>
             <span>-₹${invoiceModel.discount.toFixed(2)}</span>
           </div>
+          ${invoiceModel.discount > 0 ? `
+          <div class="savings">
+            <p class="savings-text">🎉 You Saved</p>
+            <p class="savings-amount">₹${invoiceModel.discount.toFixed(2)}</p>
+          </div>
+          ` : ''}
           <div class="totals-row bold">
             <span>Total (${invoiceModel.paymentMode.toUpperCase()})</span>
             <span>₹${invoiceModel.total.toFixed(2)}</span>
@@ -82,12 +91,21 @@ export async function printInvoiceNormal(invoiceModel, settings = {}) {
   `;
   
   const { default: api } = await import('../electronApi')
-  await api.printDocument({
-    html,
-    printerName: settings.printerName || undefined,
-    silent: settings.silentPrint === true || settings.silentPrint === 'true',
-    options: {
-      pageSize: settings.pageSize || 'A4',
-    },
-  })
+  const isSilent = settings.silentPrint === true || settings.silentPrint === 'true'
+  console.log('[Print] Invoking print with silent:', isSilent, 'printerName:', settings.printerName)
+  
+  try {
+    await api.printDocument({
+      html,
+      printerName: settings.printerName || undefined,
+      silent: isSilent,
+      options: {
+        pageSize: settings.pageSize || 'A4',
+      },
+    })
+    console.log('[Print] Print completed successfully')
+  } catch (err) {
+    console.error('[Print] Error:', err)
+    throw err
+  }
 }

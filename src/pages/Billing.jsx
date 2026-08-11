@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { 
   Box, Card, CardContent, Typography, TextField, MenuItem, 
   Button, Table, TableBody, TableCell, TableContainer, 
-  TableHead, TableRow, Chip, IconButton, Grid, Divider, Alert
+  TableHead, TableRow, Chip, IconButton, Grid, Divider, Alert, Checkbox, FormControlLabel
 } from '@mui/material'
 import { Delete as DeleteIcon, ShoppingCart, PointOfSale, Search, AddShoppingCart } from '@mui/icons-material'
 import { useStore } from '../store'
@@ -11,6 +11,18 @@ import { getInvoiceModel } from '../printing/templateModel'
 import { printInvoiceNormal } from '../printing/normalPrinterDriver'
 import { printInvoiceThermal } from '../printing/thermalPrinterDriver'
 import api from '../electronApi'
+
+// Price code encoder helper functions
+const PRICE_CODE_MAP = { '1': 'A', '2': 'M', '3': 'B', '4': 'I', '5': 'K', '6': 'a', '7': 'T', '8': 'E', '9': 'X', '0': 't' }
+function encodePriceCode(amount) {
+  const str = String(Math.round(Number(amount) || 0))
+  return str.split('').map(d => PRICE_CODE_MAP[d] || d).join('')
+}
+function buildPriceLabel(sellingPrice, minPrice) {
+  const sellingCode = encodePriceCode(sellingPrice)
+  const minCode = encodePriceCode(minPrice)
+  return `${sellingCode}/${minCode}`
+}
 
 export default function Billing() {
   const {
@@ -26,6 +38,7 @@ export default function Billing() {
   const [customerPhone, setCustomerPhone] = useState('')
   const [selectedDiscountId, setSelectedDiscountId] = useState('')
   const [customDiscount, setCustomDiscount] = useState('')
+  const [sendWhatsApp, setSendWhatsApp] = useState(false)
   const [feedback, setFeedback] = useState('Scan a barcode or search for an item to begin billing.')
   const [feedbackSeverity, setFeedbackSeverity] = useState('info')
 
@@ -163,6 +176,33 @@ export default function Billing() {
         setCustomerPhone('')
         setSelectedDiscountId('')
         setCustomDiscount('')
+        setSendWhatsApp(false)
+        
+        // Send WhatsApp if checked
+        if (sendWhatsApp && customerPhone) {
+          try {
+            const invoiceItems = cart.map((i) => ({
+              name: i.product.name,
+              quantity: i.quantity,
+              unit_price: i.product.selling_price,
+              line_total: i.product.selling_price * i.quantity,
+            }))
+            
+            const text = createWhatsAppMessage(invoiceItems)
+            const number = customerPhone.replace(/\D/g, '')
+            const params = new URLSearchParams({ text })
+            const whatsappUrl = `https://api.whatsapp.com/send?phone=${encodeURIComponent(number)}&${params.toString()}`
+            
+            await api.openExternal(whatsappUrl)
+            setFeedback(`Invoice ${invoiceId} created. WhatsApp opened.`)
+            setFeedbackSeverity('success')
+          } catch (waErr) {
+            console.error('WhatsApp failed', waErr)
+            setFeedback(`Invoice created but WhatsApp failed: ${waErr?.message || 'unknown error'}`)
+            setFeedbackSeverity('warning')
+          }
+        }
+        clearCart()
       }
     } catch (error) {
       setFeedback(error.message || 'Checkout failed.')
@@ -241,12 +281,14 @@ export default function Billing() {
       ? `https://api.whatsapp.com/send?phone=${encodeURIComponent(number)}&${params.toString()}`
       : `https://api.whatsapp.com/send?${params.toString()}`
 
+    console.log('[WhatsApp] Opening URL:', whatsappUrl)
     try {
       await api.openExternal(whatsappUrl)
       setFeedback('WhatsApp invoice opened successfully.')
       setFeedbackSeverity('success')
     } catch (error) {
-      setFeedback(error.message || 'Could not open WhatsApp.')
+      console.error('[WhatsApp] Error:', error)
+      setFeedback(error?.message || 'Could not open WhatsApp.')
       setFeedbackSeverity('error')
     }
   }
@@ -438,12 +480,50 @@ export default function Billing() {
                   </Box>
                 )}
                 <Divider sx={{ my: 2 }} />
-                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
                   <Typography variant="h6">Total</Typography>
-                  <Typography variant="h5" color="primary.main" fontWeight={700}>₹{total.toFixed(2)}</Typography>
+                  <Box sx={{ textAlign: 'right' }}>
+                    <Typography variant="h5" color="primary.main" fontWeight={700}>₹{total.toFixed(2)}</Typography>
+                    <Typography variant="caption" color="text.secondary" sx={{ fontFamily: 'monospace', letterSpacing: 1, display: 'block', mt: 0.5 }}>
+                      Code: {encodePriceCode(total)}
+                    </Typography>
+                  </Box>
                 </Box>
+                {cart.length > 0 && (
+                  <Box sx={{ mt: 2, pt: 2, borderTop: '1px solid', borderColor: 'divider' }}>
+                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1, fontWeight: 600 }}>
+                      Item Price Codes (MRP/Min):
+                    </Typography>
+                    <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+                      {cart.map((line) => (
+                        <Chip
+                          key={line.product.id}
+                          label={`${line.product.name}: ${buildPriceLabel(line.product.selling_price, line.product.min_price)}`}
+                          size="small"
+                          variant="outlined"
+                          sx={{ fontFamily: 'monospace', fontSize: '0.75rem' }}
+                        />
+                      ))}
+                    </Box>
+                  </Box>
+                )}
               </Box>
 
+              {customerPhone && (
+                <Box sx={{ mt: 2, pt: 2, borderTop: '1px solid', borderColor: 'divider' }}>
+                  <FormControlLabel
+                    control={
+                      <Checkbox
+                        checked={sendWhatsApp}
+                        onChange={(e) => setSendWhatsApp(e.target.checked)}
+                      />
+                    }
+                    label="Send invoice to WhatsApp after checkout"
+                  />
+                </Box>
+              )}
+
+              {/* Action Buttons */}
               <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2, mt: 3 }}>
                 <Button 
                   variant="contained" 
@@ -455,15 +535,17 @@ export default function Billing() {
                 >
                   Checkout & Print
                 </Button>
-                <Button 
-                  variant="outlined" 
-                  size="large"
-                  onClick={handleSendWhatsApp} 
-                  disabled={cart.length === 0}
-                  sx={{ minWidth: 160 }}
-                >
-                  Send via WhatsApp
-                </Button>
+                {!customerPhone && (
+                  <Button 
+                    variant="outlined" 
+                    size="large"
+                    onClick={handleSendWhatsApp} 
+                    disabled={cart.length === 0}
+                    sx={{ minWidth: 160 }}
+                  >
+                    Send via WhatsApp
+                  </Button>
+                )}
                 <Button 
                   variant="outlined" 
                   size="large"
@@ -485,7 +567,6 @@ export default function Billing() {
                   </Button>
                 )}
               </Box>
-
             </CardContent>
           </Card>
         </Grid>

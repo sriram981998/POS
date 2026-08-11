@@ -70,14 +70,15 @@ app.post('/api/products', asyncHandler(async (req, res) => {
     color,
     cost_price,
     selling_price,
+    min_price,
     reorder_level,
   } = req.body
 
   const normalizedBarcode = barcode?.trim() || null
   const result = await pool.query(
     `INSERT INTO products
-      (name, category_id, sku, barcode, size, color, cost_price, selling_price, reorder_level, created_at)
-    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, CURRENT_TIMESTAMP)
+      (name, category_id, sku, barcode, size, color, cost_price, selling_price, min_price, reorder_level, created_at)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, CURRENT_TIMESTAMP)
     RETURNING id`,
     [
       name,
@@ -88,6 +89,7 @@ app.post('/api/products', asyncHandler(async (req, res) => {
       color,
       Number(cost_price) || 0,
       Number(selling_price) || 0,
+      Number(min_price) || 0,
       Number(reorder_level) || 0,
     ]
   )
@@ -104,6 +106,7 @@ app.put('/api/products/:id', asyncHandler(async (req, res) => {
     color,
     cost_price,
     selling_price,
+    min_price,
     reorder_level,
   } = req.body
   const id = Number(req.params.id)
@@ -121,9 +124,10 @@ app.put('/api/products/:id', asyncHandler(async (req, res) => {
       color = $6,
       cost_price = $7,
       selling_price = $8,
-      reorder_level = $9,
+      min_price = $9,
+      reorder_level = $10,
       updated_at = CURRENT_TIMESTAMP
-    WHERE id = $10
+    WHERE id = $11
   `, [
     name,
     category_id || null,
@@ -133,6 +137,7 @@ app.put('/api/products/:id', asyncHandler(async (req, res) => {
     color,
     Number(cost_price) || 0,
     Number(selling_price) || 0,
+    Number(min_price) || 0,
     Number(reorder_level) || 0,
     id,
   ])

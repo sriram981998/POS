@@ -624,10 +624,18 @@ ipcMain.handle('db-get-report-data', async (event, { reportType, startDate, endD
 
 ipcMain.handle('open-external', async (event, url) => {
   if (!url || typeof url !== 'string') {
+    console.error('[openExternal] Invalid URL:', url)
     throw new Error('Invalid URL for external opening')
   }
-  await shell.openExternal(url)
-  return { success: true }
+  console.log('[openExternal] Opening URL:', url)
+  try {
+    await shell.openExternal(url)
+    console.log('[openExternal] Successfully opened URL')
+    return { success: true }
+  } catch (err) {
+    console.error('[openExternal] Error:', err)
+    throw err
+  }
 })
 
 ipcMain.handle('db-get-kpis', async () => {
@@ -677,39 +685,122 @@ ipcMain.handle('get-system-printers', async () => {
 })
 
 ipcMain.handle('print-document', async (event, { html, printerName, silent, options }) => {
+  console.log('[print-document] Starting print - silent:', silent, 'printerName:', printerName)
+
+  const isSilent = silent === true || silent === 'true'
   const windows = BrowserWindow.getAllWindows()
   const parentWindow = windows.length > 0 ? windows[0] : null
+
+  // Create a window for printing - SHOW it when not silent so print dialog can appear
   const printWindow = new BrowserWindow({
-    show: false,
+    show: !isSilent, // Show window if not silent print
     parent: parentWindow,
+    width: 800,
+    height: 600,
+    center: true,
     webPreferences: {
-      offscreen: true,
       nodeIntegration: false,
       contextIsolation: true,
     },
   })
 
-  // Use base64 encoding for the data URI — more reliable than encodeURIComponent for large HTML
-  const base64Html = Buffer.from(html, 'utf-8').toString('base64')
-  await printWindow.loadURL(`data:text/html;base64,${base64Html}`)
+  try {
+    // Load HTML content
+    const dataUrl = `data:text/html;charset=utf-8,${encodeURIComponent(html)}`
+    await printWindow.loadURL(dataUrl)
 
-  const result = await new Promise((resolve, reject) => {
-    printWindow.webContents.print(
-      {
-        silent: !!silent,
-        deviceName: printerName || undefined,
-        ...options,
-      },
-      (success, failureReason) => {
-        if (!success) {
-          reject(new Error(failureReason || 'Failed to print document'))
-        } else {
-          resolve({ success: true })
-        }
+    console.log('[print-document] Content loading...')
+
+    // Wait for content to fully load and render
+    await new Promise((resolve) => {
+      let loadFinished = false
+      
+      const onDidFinishLoad = () => {
+        console.log('[print-document] Page loaded')
+        loadFinished = true
+        clearTimeout(fallbackTimer)
+        setTimeout(resolve, 1000)
       }
-    )
-  })
 
-  printWindow.close()
-  return result
+      const fallbackTimer = setTimeout(() => {
+        console.log('[print-document] Load timeout - proceeding')
+        if (!loadFinished) resolve()
+      }, 3000)
+
+      printWindow.webContents.once('did-finish-load', onDidFinishLoad)
+    })
+
+    console.log('[print-document] Content ready, attempting print...')
+
+    // Attempt print
+    return new Promise((resolve, reject) => {
+      let printCompleted = false
+      
+      const printOptions = {
+        silent: isSilent,
+        printBackground: true,
+        margins: { marginType: 'printableArea' },
+        ...options,
+      }
+
+      if (printerName) {
+        printOptions.deviceName = printerName
+      }
+
+      console.log('[print-document] Print options:', JSON.stringify(printOptions))
+
+      try {
+        printWindow.webContents.print(printOptions, (success) => {
+          console.log('[print-document] Print callback fired - success:', success)
+          printCompleted = true
+          
+          // Keep window open a moment to allow print to queue
+          setTimeout(() => {
+            try {
+              if (!printWindow.isDestroyed()) {
+                printWindow.close()
+              }
+            } catch (e) {
+              console.log('[print-document] Window close error:', e.message)
+            }
+          }, 1500)
+
+          resolve({ success: true })
+        })
+
+        // Timeout for print dialog/completion
+        const timeoutMs = isSilent ? 5000 : 30000 // 30s for user to interact with dialog
+        setTimeout(() => {
+          if (!printCompleted) {
+            console.log('[print-document] Print timeout after', timeoutMs, 'ms')
+            printCompleted = true
+            
+            try {
+              if (!printWindow.isDestroyed()) {
+                printWindow.close()
+              }
+            } catch (e) {
+              // Ignore
+            }
+            
+            resolve({ success: true })
+          }
+        }, timeoutMs)
+      } catch (err) {
+        console.error('[print-document] Print error:', err.message)
+        printCompleted = true
+        reject(err)
+      }
+    })
+  } catch (err) {
+    console.error('[print-document] Fatal error:', err.message)
+    try {
+      if (!printWindow.isDestroyed()) {
+        printWindow.close()
+      }
+    } catch (e) {
+      // Ignore
+    }
+    throw err
+  }
 })

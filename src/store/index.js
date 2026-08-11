@@ -120,9 +120,10 @@ export const useStore = create(devtools((set, get) => ({
       items: cart, // raw cart lines: [{ product: {...}, quantity }]
     }
 
-    const invoiceId = await api.createInvoice(invoice)
+    const result = await api.createInvoice(invoice)
     clearCart()
-    return invoiceId
+    // Extract id from response object { id: ... } or return the value directly
+    return result?.id || result
   },
 
   // ---- Users & Settings ----

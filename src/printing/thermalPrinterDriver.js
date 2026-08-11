@@ -36,6 +36,8 @@ export async function printInvoiceThermal(invoiceModel, settings = {}) {
           .totals { margin-top: 10px; }
           .totals-row { display: flex; justify-content: space-between; padding: 2px 0; }
           .footer { text-align: center; margin-top: 20px; font-size: 10px; }
+          .savings-banner { text-align: center; padding: 8px; margin: 8px 0; border-top: 1px solid #000; border-bottom: 1px solid #000; font-weight: bold; font-size: 11px; }
+          .savings-amount-thermal { text-align: center; font-size: 14px; font-weight: bold; margin: 4px 0; }
         </style>
       </head>
       <body>
@@ -93,6 +95,10 @@ export async function printInvoiceThermal(invoiceModel, settings = {}) {
             <span>TOTAL (${invoiceModel.paymentMode.toUpperCase()}):</span>
             <span>${invoiceModel.total.toFixed(2)}</span>
           </div>
+          ${invoiceModel.discount > 0 ? `
+          <div class="divider"></div>
+          <div class="savings-banner">🎉 YOU SAVED: ₹${invoiceModel.discount.toFixed(2)}</div>
+          ` : ''}
         </div>
 
         <div class="divider"></div>
@@ -105,12 +111,21 @@ export async function printInvoiceThermal(invoiceModel, settings = {}) {
   `;
   
   const { default: api } = await import('../electronApi')
-  await api.printDocument({
-    html,
-    printerName: settings.printerName || undefined,
-    silent: true, // Thermal printers always print silently/auto
-    options: {
-      pageSize: settings.pageSize || '80mm',
-    },
-  })
+  const isSilent = settings.silentPrint === true || settings.silentPrint === 'true'
+  console.log('[ThermalPrint] Invoking print with silent:', isSilent, 'printerName:', settings.printerName)
+  
+  try {
+    await api.printDocument({
+      html,
+      printerName: settings.printerName || undefined,
+      silent: isSilent,
+      options: {
+        pageSize: settings.pageSize || '80mm',
+      },
+    })
+    console.log('[ThermalPrint] Print completed successfully')
+  } catch (err) {
+    console.error('[ThermalPrint] Error:', err)
+    throw err
+  }
 }
