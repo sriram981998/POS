@@ -25,6 +25,10 @@ export default function Settings() {
   const [systemPrinters, setSystemPrinters] = useState([]);
   const [loadingPrinters, setLoadingPrinters] = useState(false);
 
+  const [festiveWheelEnabled, setFestiveWheelEnabled] = useState(false);
+  const [festiveWheelRewards, setFestiveWheelRewards] = useState('');
+  const [festiveSaveMsg, setFestiveSaveMsg] = useState('');
+
   // Users & Security
   const [users, setUsers] = useState([]);
   const [activityLog, setActivityLog] = useState([]);
@@ -39,6 +43,13 @@ export default function Settings() {
     setPrinterName(settings.printerName || '');
     setPageSize(settings.pageSize || 'A4');
     setSilentPrint(settings.silentPrint === 'true' || settings.silentPrint === true);
+    setFestiveWheelEnabled(settings.festiveWheelEnabled === 'true' || settings.festiveWheelEnabled === true);
+    try {
+      const savedRewards = JSON.parse(settings.festiveWheelRewards || '[]');
+      setFestiveWheelRewards(Array.isArray(savedRewards) ? savedRewards.join(String.fromCharCode(10)) : '');
+    } catch {
+      setFestiveWheelRewards('');
+    }
     
     if (activeTab === 'users') loadUsers();
     if (activeTab === 'activity') loadActivity();
@@ -76,6 +87,24 @@ export default function Settings() {
     await saveSettings({ printerType, printerName, pageSize, silentPrint: String(silentPrint) });
     setPrintSaveMsg('Printer settings saved.');
     setTimeout(() => setPrintSaveMsg(''), 3000);
+  };
+
+  const handleSaveFestiveSettings = async (e) => {
+    e.preventDefault();
+    const rewards = festiveWheelRewards
+      .split(String.fromCharCode(10))
+      .map((reward) => reward.trim())
+      .filter(Boolean);
+    if (rewards.length < 2) {
+      setFestiveSaveMsg('Add at least two wheel options.');
+      return;
+    }
+    await saveSettings({
+      festiveWheelEnabled: String(festiveWheelEnabled),
+      festiveWheelRewards: JSON.stringify(rewards),
+    });
+    setFestiveSaveMsg('Festive wheel settings saved.');
+    setTimeout(() => setFestiveSaveMsg(''), 3000);
   };
 
   const handleAddUser = async (e) => {
@@ -129,7 +158,7 @@ export default function Settings() {
         { value: 'Letter', label: 'Letter (8.5 × 11 in)' },
       ];
 
-  const tabs = ['shop', 'printing', 'users', 'activity', 'backup'];
+  const tabs = ['shop', 'printing', 'festive-wheel', 'users', 'activity', 'backup'];
 
   return (
     <div className="space-y-6 flex flex-col h-full">
@@ -329,6 +358,48 @@ export default function Settings() {
         )}
 
         {/* ── Users ─────────────────────────────────────────────────────────── */}
+        {activeTab === 'festive-wheel' && (
+          <div className={`max-w-2xl ${card}`}>
+            <h3 className={`mb-2 text-lg font-semibold ${isDark ? 'text-white' : 'text-gray-900'}`}>Festive Spin the Wheel</h3>
+            <p className={`mb-6 text-sm ${isDark ? 'text-slate-400' : 'text-gray-500'}`}>
+              The wheel is shown after checkout only for bills above Rs. 2,000.
+            </p>
+            <form onSubmit={handleSaveFestiveSettings} className="space-y-5">
+              <div className={`flex items-center justify-between rounded-xl border p-4 ${isDark ? 'border-slate-700 bg-slate-700/40' : 'border-gray-200 bg-gray-50'}`}>
+                <div>
+                  <div className={`font-medium text-sm ${isDark ? 'text-white' : 'text-gray-900'}`}>Enable festive wheel</div>
+                  <div className={`text-xs mt-1 ${isDark ? 'text-slate-400' : 'text-gray-500'}`}>Turn this off when the promotion is not running.</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setFestiveWheelEnabled((enabled) => !enabled)}
+                  className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${festiveWheelEnabled ? 'bg-indigo-600' : isDark ? 'bg-slate-600' : 'bg-gray-300'}`}
+                  aria-pressed={festiveWheelEnabled}
+                >
+                  <span className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${festiveWheelEnabled ? 'translate-x-6' : 'translate-x-1'}`} />
+                </button>
+              </div>
+              <div>
+                <label className={label}>Wheel options</label>
+                <textarea
+                  value={festiveWheelRewards}
+                  onChange={(e) => setFestiveWheelRewards(e.target.value)}
+                  className={input}
+                  rows="7"
+                  placeholder="Enter one option per line"
+                />
+                <p className={`mt-1 text-xs ${isDark ? 'text-slate-500' : 'text-gray-500'}`}>Every option has an equal chance. Add at least two options.</p>
+              </div>
+              <div className="flex items-center gap-3">
+                <button type="submit" className="flex items-center gap-2 rounded-md bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700">
+                  <Save size={16} /> Save Festive Settings
+                </button>
+                {festiveSaveMsg && <span className="text-sm text-emerald-600 dark:text-emerald-400">{festiveSaveMsg}</span>}
+              </div>
+            </form>
+          </div>
+        )}
+
         {activeTab === 'users' && (
           <div className="max-w-4xl space-y-6">
             <div className="grid gap-6 lg:grid-cols-[1.2fr_0.8fr]">

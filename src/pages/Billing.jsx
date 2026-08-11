@@ -2,7 +2,8 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { 
   Box, Card, CardContent, Typography, TextField, MenuItem, 
   Button, Table, TableBody, TableCell, TableContainer, 
-  TableHead, TableRow, Chip, IconButton, Grid, Divider, Alert, Checkbox, FormControlLabel
+  TableHead, TableRow, Chip, IconButton, Grid, Divider, Alert, Checkbox, FormControlLabel,
+  Dialog, DialogTitle, DialogContent, DialogActions
 } from '@mui/material'
 import { Delete as DeleteIcon, ShoppingCart, PointOfSale, Search, AddShoppingCart } from '@mui/icons-material'
 import { useStore } from '../store'
@@ -18,10 +19,10 @@ function encodePriceCode(amount) {
   const str = String(Math.round(Number(amount) || 0))
   return str.split('').map(d => PRICE_CODE_MAP[d] || d).join('')
 }
-function buildPriceLabel(sellingPrice, minPrice) {
-  const sellingCode = encodePriceCode(sellingPrice)
+function buildPriceLabel(costPrice, minPrice) {
+  const costCode = encodePriceCode(costPrice)
   const minCode = encodePriceCode(minPrice)
-  return `${sellingCode}/${minCode}`
+  return `${costCode}/${minCode}`
 }
 
 export default function Billing() {
@@ -41,6 +42,10 @@ export default function Billing() {
   const [sendWhatsApp, setSendWhatsApp] = useState(false)
   const [feedback, setFeedback] = useState('Scan a barcode or search for an item to begin billing.')
   const [feedbackSeverity, setFeedbackSeverity] = useState('info')
+  const [wheelOpen, setWheelOpen] = useState(false)
+  const [wheelSpinning, setWheelSpinning] = useState(false)
+  const [wheelResult, setWheelResult] = useState('')
+  const [wheelRotation, setWheelRotation] = useState(0)
 
   useEffect(() => {
     loadProducts()
@@ -89,6 +94,23 @@ export default function Billing() {
   
   const total = subtotal - discountAmount
   const totalItems = cart.reduce((sum, line) => sum + line.quantity, 0)
+  const cartCostTotal = cart.reduce(
+    (sum, line) => sum + (Number(line.product.cost_price) || 0) * line.quantity,
+    0,
+  )
+  const cartMinimumTotal = cart.reduce(
+    (sum, line) => sum + (Number(line.product.min_price) || 0) * line.quantity,
+    0,
+  )
+  const festiveWheelEnabled = settings.festiveWheelEnabled === true || settings.festiveWheelEnabled === 'true'
+  const festiveWheelRewards = useMemo(() => {
+    try {
+      const rewards = JSON.parse(settings.festiveWheelRewards || '[]')
+      return Array.isArray(rewards) ? rewards.filter((reward) => typeof reward === 'string' && reward.trim()) : []
+    } catch {
+      return []
+    }
+  }, [settings.festiveWheelRewards])
 
   const handleAddToCart = (product, quantity = 1) => {
     const currentInCart = cart.find((line) => line.product.id === product.id)?.quantity || 0
@@ -113,17 +135,9 @@ export default function Billing() {
   }
 
   const handleCheckout = async () => {
-    // Enforce min_price: check that discounted price per item is not below min_price
-    const discountRatio = subtotal > 0 ? discountAmount / subtotal : 0
-    const violatingItems = cart.filter(line => {
-      const mp = Number(line.product.min_price || 0)
-      if (mp <= 0) return false
-      const discountedUnitPrice = line.product.selling_price * (1 - discountRatio)
-      return discountedUnitPrice < mp
-    })
-    if (violatingItems.length > 0) {
-      const names = violatingItems.map(l => l.product.name).join(', ')
-      setFeedback(`Discount would drop price below minimum for: ${names}. Please reduce discount.`)
+    // Compare the bill total with the combined minimum price of all cart items.
+    if (total < cartMinimumTotal) {
+      setFeedback(`Bill total ₹${total.toFixed(2)} is below the combined minimum ₹${cartMinimumTotal.toFixed(2)}. Please reduce the discount.`)
       setFeedbackSeverity('error')
       return
     }
@@ -145,6 +159,22 @@ export default function Billing() {
       
       const invoiceId = await checkout(invoiceData)
       if (invoiceId) {
+        // Open WhatsApp before the print dialog, which blocks interaction until it
+        // is dismissed in both Electron and browsers.
+        if (sendWhatsApp && customerPhone) {
+          try {
+            const text = createFormattedWhatsAppMessage(invoiceItems, invoiceId)
+            const number = customerPhone.replace(/\D/g, '')
+            const params = new URLSearchParams({ text })
+            const whatsappUrl = `https://api.whatsapp.com/send?phone=${encodeURIComponent(number)}&${params.toString()}`
+            await api.openExternal(whatsappUrl)
+          } catch (waErr) {
+            console.error('WhatsApp failed', waErr)
+            setFeedback(`Invoice ${invoiceId} created, but WhatsApp failed: ${waErr?.message || 'unknown error'}`)
+            setFeedbackSeverity('warning')
+          }
+        }
+
         setFeedback(`Invoice ${invoiceId} created successfully. Printing...`)
         setFeedbackSeverity('info')
         
@@ -178,31 +208,11 @@ export default function Billing() {
         setCustomDiscount('')
         setSendWhatsApp(false)
         
-        // Send WhatsApp if checked
-        if (sendWhatsApp && customerPhone) {
-          try {
-            const invoiceItems = cart.map((i) => ({
-              name: i.product.name,
-              quantity: i.quantity,
-              unit_price: i.product.selling_price,
-              line_total: i.product.selling_price * i.quantity,
-            }))
-            
-            const text = createWhatsAppMessage(invoiceItems)
-            const number = customerPhone.replace(/\D/g, '')
-            const params = new URLSearchParams({ text })
-            const whatsappUrl = `https://api.whatsapp.com/send?phone=${encodeURIComponent(number)}&${params.toString()}`
-            
-            await api.openExternal(whatsappUrl)
-            setFeedback(`Invoice ${invoiceId} created. WhatsApp opened.`)
-            setFeedbackSeverity('success')
-          } catch (waErr) {
-            console.error('WhatsApp failed', waErr)
-            setFeedback(`Invoice created but WhatsApp failed: ${waErr?.message || 'unknown error'}`)
-            setFeedbackSeverity('warning')
-          }
-        }
         clearCart()
+        if (festiveWheelEnabled && total > 2000 && festiveWheelRewards.length >= 2) {
+          setWheelResult('')
+          setWheelOpen(true)
+        }
       }
     } catch (error) {
       setFeedback(error.message || 'Checkout failed.')
@@ -260,37 +270,55 @@ export default function Billing() {
     return lines.join('\n')
   }
 
-  const handleSendWhatsApp = async () => {
-    if (cart.length === 0) {
-      setFeedback('Add items to the bill before sending via WhatsApp.')
-      setFeedbackSeverity('warning')
-      return
-    }
+  const createFormattedWhatsAppMessage = (invoiceSummary, invoiceId) => {
+    const invoiceNo = `${settings.invoicePrefix || 'INV-'}${String(invoiceId).padStart(4, '0')}`
+    const lines = [
+      `🛍️ *${settings.shopName || 'Your Shop'}*`,
+      settings.shopAddress ? `📍 ${settings.shopAddress}` : null,
+      settings.shopPhone ? `☎️ ${settings.shopPhone}` : null,
+      '━━━━━━━━━━━━━━━━━━━━',
+      '🧾 *TAX INVOICE*',
+      `🔖 Invoice No: ${invoiceNo}`,
+      `📅 ${new Date().toLocaleString('en-IN')}`,
+      `💳 Payment: ${paymentMode.toUpperCase()}`,
+      '',
+      `👤 ${customerName || 'Walk-in Customer'}`,
+      customerPhone ? `📱 ${customerPhone}` : null,
+      '━━━━━━━━━━━━━━━━━━━━',
+      '🛒 *ITEMS*',
+      ...invoiceSummary.map((item, index) => (
+        `▪️ *${index + 1}. ${item.name}* — Rs. ${Number(item.unit_price).toFixed(2)}\n   Qty: ${item.quantity}  |  *Total: Rs. ${Number(item.line_total).toFixed(2)}*`
+      )),
+      '━━━━━━━━━━━━━━━━━━━━',
+      `💰 Subtotal: Rs. ${subtotal.toFixed(2)}`,
+      discountAmount > 0 ? `🏷️ Discount: -Rs. ${discountAmount.toFixed(2)}` : null,
+      `✅ *TOTAL PAID: Rs. ${total.toFixed(2)}*`,
+      '',
+      '🙏 Thank you for shopping with us!',
+    ].filter(Boolean)
 
-    const invoiceItems = cart.map((i) => ({
-      name: i.product.name,
-      quantity: i.quantity,
-      unit_price: i.product.selling_price,
-      line_total: i.product.selling_price * i.quantity,
-    }))
+    return lines.join('\n')
+  }
 
-    const text = createWhatsAppMessage(invoiceItems)
-    const number = customerPhone ? customerPhone.replace(/\D/g, '') : ''
-    const params = new URLSearchParams({ text })
-    const whatsappUrl = number
-      ? `https://api.whatsapp.com/send?phone=${encodeURIComponent(number)}&${params.toString()}`
-      : `https://api.whatsapp.com/send?${params.toString()}`
-
-    console.log('[WhatsApp] Opening URL:', whatsappUrl)
-    try {
-      await api.openExternal(whatsappUrl)
-      setFeedback('WhatsApp invoice opened successfully.')
-      setFeedbackSeverity('success')
-    } catch (error) {
-      console.error('[WhatsApp] Error:', error)
-      setFeedback(error?.message || 'Could not open WhatsApp.')
-      setFeedbackSeverity('error')
-    }
+  const spinFestiveWheel = () => {
+    if (wheelSpinning || festiveWheelRewards.length < 2) return
+    const randomValue = window.crypto?.getRandomValues
+      ? window.crypto.getRandomValues(new Uint32Array(1))[0] / 4294967296
+      : Math.random()
+    const selectedIndex = Math.floor(randomValue * festiveWheelRewards.length)
+    const segmentAngle = 360 / festiveWheelRewards.length
+    // The pointer is at 12 o'clock. Rotate the selected slice's midpoint to it,
+    // while always adding full turns so every spin visibly completes.
+    const selectedMidpoint = (selectedIndex + 0.5) * segmentAngle
+    const minimumFullTurns = Math.ceil((wheelRotation + selectedMidpoint) / 360) + 5
+    const targetRotation = minimumFullTurns * 360 - selectedMidpoint
+    setWheelSpinning(true)
+    setWheelResult('')
+    setWheelRotation(targetRotation)
+    setTimeout(() => {
+      setWheelResult(festiveWheelRewards[selectedIndex])
+      setWheelSpinning(false)
+    }, 3800)
   }
 
   return (
@@ -485,28 +513,10 @@ export default function Billing() {
                   <Box sx={{ textAlign: 'right' }}>
                     <Typography variant="h5" color="primary.main" fontWeight={700}>₹{total.toFixed(2)}</Typography>
                     <Typography variant="caption" color="text.secondary" sx={{ fontFamily: 'monospace', letterSpacing: 1, display: 'block', mt: 0.5 }}>
-                      Code: {encodePriceCode(total)}
+                      Cart Cost/Min Code: {buildPriceLabel(cartCostTotal, cartMinimumTotal)}
                     </Typography>
                   </Box>
                 </Box>
-                {cart.length > 0 && (
-                  <Box sx={{ mt: 2, pt: 2, borderTop: '1px solid', borderColor: 'divider' }}>
-                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1, fontWeight: 600 }}>
-                      Item Price Codes (MRP/Min):
-                    </Typography>
-                    <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-                      {cart.map((line) => (
-                        <Chip
-                          key={line.product.id}
-                          label={`${line.product.name}: ${buildPriceLabel(line.product.selling_price, line.product.min_price)}`}
-                          size="small"
-                          variant="outlined"
-                          sx={{ fontFamily: 'monospace', fontSize: '0.75rem' }}
-                        />
-                      ))}
-                    </Box>
-                  </Box>
-                )}
               </Box>
 
               {customerPhone && (
@@ -535,17 +545,6 @@ export default function Billing() {
                 >
                   Checkout & Print
                 </Button>
-                {!customerPhone && (
-                  <Button 
-                    variant="outlined" 
-                    size="large"
-                    onClick={handleSendWhatsApp} 
-                    disabled={cart.length === 0}
-                    sx={{ minWidth: 160 }}
-                  >
-                    Send via WhatsApp
-                  </Button>
-                )}
                 <Button 
                   variant="outlined" 
                   size="large"
@@ -571,6 +570,58 @@ export default function Billing() {
           </Card>
         </Grid>
       </Grid>
+      <Dialog open={wheelOpen} onClose={() => !wheelSpinning && setWheelOpen(false)} maxWidth="xs" fullWidth>
+        <DialogTitle sx={{ textAlign: 'center', fontWeight: 700 }}>Festive Spin the Wheel</DialogTitle>
+        <DialogContent>
+          <Typography align="center" color="text.secondary" sx={{ mb: 2 }}>
+            Your bill qualified for our festive offer!
+          </Typography>
+          <Box sx={{ position: 'relative', width: 260, height: 260, mx: 'auto', mb: 3 }}>
+            <Box sx={{ position: 'absolute', top: -12, left: '50%', transform: 'translateX(-50%)', zIndex: 1, width: 0, height: 0, borderLeft: '14px solid transparent', borderRight: '14px solid transparent', borderTop: '28px solid #1f2937' }} />
+            <Box
+              sx={{
+                width: '100%', height: '100%', borderRadius: '50%', border: '6px solid', borderColor: 'primary.dark',
+                background: `conic-gradient(${festiveWheelRewards.map((_, index) => `${['#f97316', '#facc15', '#22c55e', '#06b6d4', '#8b5cf6', '#ec4899'][index % 6]} ${(index * 100) / festiveWheelRewards.length}% ${((index + 1) * 100) / festiveWheelRewards.length}%`).join(', ')})`,
+                transform: `rotate(${wheelRotation}deg)`, transition: wheelSpinning ? 'transform 3.8s cubic-bezier(.12,.8,.2,1)' : 'none',
+              }}
+            >
+              {festiveWheelRewards.map((reward, index) => {
+                const angle = ((index + 0.5) * 2 * Math.PI) / festiveWheelRewards.length
+                return (
+                  <Typography
+                    key={`${reward}-${index}`}
+                    sx={{
+                      position: 'absolute', left: `${50 + 31 * Math.sin(angle)}%`, top: `${50 - 31 * Math.cos(angle)}%`,
+                      width: 62, transform: `translate(-50%, -50%) rotate(${-wheelRotation}deg)`,
+                      transition: wheelSpinning ? 'transform 3.8s cubic-bezier(.12,.8,.2,1)' : 'none',
+                      color: '#fff', fontSize: 10, lineHeight: 1.1, fontWeight: 700, textAlign: 'center',
+                      textShadow: '0 1px 2px rgba(0,0,0,.65)', overflow: 'hidden', display: '-webkit-box',
+                      WebkitLineClamp: 3, WebkitBoxOrient: 'vertical',
+                    }}
+                  >
+                    {reward}
+                  </Typography>
+                )
+              })}
+            </Box>
+            <Box sx={{ position: 'absolute', inset: '38%', borderRadius: '50%', bgcolor: 'background.paper', display: 'grid', placeItems: 'center', fontWeight: 700, textAlign: 'center', fontSize: 12, px: 1 }}>
+              {wheelSpinning ? 'Spinning...' : 'SPIN'}
+            </Box>
+          </Box>
+          {wheelResult ? (
+            <Alert severity="success" sx={{ textAlign: 'center' }}>You won: {wheelResult}</Alert>
+          ) : (
+            <Typography variant="body2" align="center" color="text.secondary">Tap spin to reveal your festive reward.</Typography>
+          )}
+        </DialogContent>
+        <DialogActions sx={{ justifyContent: 'center', pb: 3 }}>
+          {wheelResult ? (
+            <Button variant="contained" onClick={() => setWheelOpen(false)}>Done</Button>
+          ) : (
+            <Button variant="contained" size="large" onClick={spinFestiveWheel} disabled={wheelSpinning}>Spin the Wheel</Button>
+          )}
+        </DialogActions>
+      </Dialog>
     </Box>
   )
 }
