@@ -522,19 +522,19 @@ const api = (() => {
             return
           }
 
-          printWindow.onafterprint = () => {
-            cleanup()
-            resolve({ success: true })
-          }
-
           try {
-            printWindow.focus()
-            printWindow.print()
-            // Some browsers do not dispatch afterprint consistently.
+            // Queue the dialog, then let checkout continue. The print dialog is
+            // still shown, but its completion/cancellation is deliberately not
+            // used to control checkout or the festive wheel.
             setTimeout(() => {
-              cleanup()
-              resolve({ success: true })
-            }, 1000)
+              try {
+                printWindow.focus()
+                printWindow.print()
+              } finally {
+                cleanup()
+              }
+            }, 0)
+            resolve({ success: true })
           } catch (error) {
             cleanup()
             reject(error)
