@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { TrendingUp, FileText, Download, Calendar } from 'lucide-react';
+import { TrendingUp, FileText, Download, Calendar, RefreshCw, WalletCards } from 'lucide-react';
 import { format, subDays, startOfDay } from 'date-fns';
 import api from '../electronApi'
 import { useTheme } from '@mui/material';
@@ -8,12 +8,14 @@ export default function Reports() {
   const theme = useTheme();
   const isDark = theme.palette.mode === 'dark';
   const [kpis, setKpis] = useState({ revenue: 0, invoices: 0, stockValue: 0, profit: 0, profitMargin: 0 });
-  const [reportData, setReportData] = useState({ sales: [], products: [], categories: [], stock: [] });
+  const [reportData, setReportData] = useState({ sales: [], products: [], categories: [], stock: [], billing: [], payments: [] });
   const [dateRange, setDateRange] = useState('7d');
   const [customStartDate, setCustomStartDate] = useState(format(subDays(new Date(), 7), 'yyyy-MM-dd'));
   const [customEndDate, setCustomEndDate] = useState(format(new Date(), 'yyyy-MM-dd'));
   const [showKpis, setShowKpis] = useState(true);
-  const [reportSections, setReportSections] = useState({ sales: true, products: true, categories: true, stock: false });
+  const [reportSections, setReportSections] = useState({ sales: true, products: true, categories: true, stock: true, billing: true, payments: true });
+  const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState('');
   const [columnVisibility, setColumnVisibility] = useState({
     sales: { revenue: true, total_cost: true, profit: true, total_discount: true, invoices_count: true },
     products: { category: true, qty_sold: true, revenue: true, total_cost: true, profit: true },
@@ -40,26 +42,22 @@ export default function Reports() {
   };
 
   const loadReports = async () => {
-    const kpiData = await api.getKpis();
-    setKpis((prev) => ({ ...prev, ...kpiData }));
-
-    const { startDate: sd, endDate: ed } = getDateBounds();
-    const nextData = { sales: [], products: [], categories: [], stock: [] };
-
-    if (reportSections.sales) {
-      nextData.sales = await api.getReportData({ reportType: 'sales', startDate: sd, endDate: ed });
+    setLoading(true);
+    setLoadError('');
+    try {
+      const kpiData = await api.getKpis();
+      setKpis((prev) => ({ ...prev, ...kpiData }));
+      const { startDate: sd, endDate: ed } = getDateBounds();
+      const nextData = { sales: [], products: [], categories: [], stock: [], billing: [], payments: [] };
+      const types = Object.keys(reportSections).filter((type) => reportSections[type]);
+      const rows = await Promise.all(types.map((reportType) => api.getReportData({ reportType, startDate: sd, endDate: ed })));
+      types.forEach((type, index) => { nextData[type] = rows[index]; });
+      setReportData(nextData);
+    } catch (err) {
+      setLoadError(err.message || 'Could not load reports. Please refresh and try again.');
+    } finally {
+      setLoading(false);
     }
-    if (reportSections.products) {
-      nextData.products = await api.getReportData({ reportType: 'products', startDate: sd, endDate: ed });
-    }
-    if (reportSections.categories) {
-      nextData.categories = await api.getReportData({ reportType: 'categories', startDate: sd, endDate: ed });
-    }
-    if (reportSections.stock) {
-      nextData.stock = await api.getReportData({ reportType: 'stock', startDate: sd, endDate: ed });
-    }
-
-    setReportData(nextData);
   };
 
   useEffect(() => {
@@ -123,6 +121,9 @@ export default function Reports() {
               </select>
             </div>
 
+            <button onClick={loadReports} disabled={loading} className={`inline-flex items-center gap-2 rounded-md border px-4 py-2 text-sm font-semibold disabled:opacity-60 ${isDark ? 'border-slate-600 text-slate-200 hover:bg-slate-700' : 'border-gray-300 text-gray-700 hover:bg-gray-50'}`}>
+              <RefreshCw size={16} className={loading ? 'animate-spin' : ''} /> {loading ? 'Loading' : 'Refresh'}
+            </button>
             <button onClick={exportCSV} className="inline-flex items-center gap-2 rounded-md bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700">
               <Download size={16} /> Export CSV
             </button>
@@ -168,6 +169,12 @@ export default function Reports() {
           isDark ? 'border-indigo-700 bg-indigo-900/30 text-indigo-300' : 'border-indigo-100 bg-indigo-50 text-indigo-700'
         }`}>
           {exportMessage}
+        </div>
+      )}
+
+      {loadError && (
+        <div className={`rounded-lg border px-4 py-3 text-sm ${isDark ? 'border-red-800 bg-red-900/30 text-red-300' : 'border-red-200 bg-red-50 text-red-700'}`}>
+          {loadError}
         </div>
       )}
 
@@ -256,6 +263,24 @@ export default function Reports() {
               className="h-4 w-4"
             />
             Stock Summary
+          </label>
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={reportSections.billing}
+              onChange={(e) => setReportSections((prev) => ({ ...prev, billing: e.target.checked }))}
+              className="h-4 w-4"
+            />
+            Billing Register
+          </label>
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={reportSections.payments}
+              onChange={(e) => setReportSections((prev) => ({ ...prev, payments: e.target.checked }))}
+              className="h-4 w-4"
+            />
+            Payment Summary
           </label>
         </div>
 
@@ -346,6 +371,7 @@ export default function Reports() {
             </div>
           </div>
         )}
+
       </div>
 
       {/* Tables */}
@@ -490,6 +516,21 @@ export default function Reports() {
               </tbody>
             </table>
           </div>
+        )}
+
+        {reportSections.billing && (
+          <div className={`overflow-hidden rounded-xl border ${isDark ? 'border-slate-700' : 'border-gray-200'}`}>
+            <div className={`border-b px-4 py-3 ${isDark ? 'border-slate-700 bg-slate-900' : 'border-gray-200 bg-gray-50'}`}><h3 className={`font-semibold ${isDark ? 'text-slate-200' : 'text-gray-800'}`}>Billing Register</h3><p className={`mt-1 text-xs ${isDark ? 'text-slate-400' : 'text-gray-500'}`}>Completed bills with customer, payment, discount, and cashier details.</p></div>
+            <div className="overflow-x-auto"><table className="min-w-full divide-y text-sm"><thead className={tableHead}><tr><th className={thCls}>Bill</th><th className={thCls}>Date &amp; Time</th><th className={thCls}>Customer</th><th className={thCls}>Payment</th><th className={thCls}>Items</th><th className={thCls}>Subtotal</th><th className={thCls}>Discount</th><th className={thCls}>Total</th><th className={thCls}>Cashier</th></tr></thead><tbody className={`divide-y ${tableBody}`}>
+              {reportData.billing.length === 0 ? <tr><td colSpan={9} className={emptyCell}>No bills for this period.</td></tr> : reportData.billing.map((bill) => <tr key={bill.id} className={isDark ? 'hover:bg-slate-700/50' : 'hover:bg-gray-50'}><td className={tdPrimary}>#{bill.id}</td><td className={tdSecondary}>{format(new Date(bill.created_at), 'dd MMM yyyy, hh:mm a')}</td><td className={tdSecondary}>{bill.customer_name || 'Walk-in'}{bill.customer_phone && <span className="block text-xs">{bill.customer_phone}</span>}</td><td className={tdSecondary}>{bill.payment_mode || 'Unspecified'}</td><td className={tdSecondary}>{bill.items_count} units / {bill.line_items} lines</td><td className={tdSecondary}>&#8377;{Number(bill.subtotal || 0).toFixed(2)}</td><td className={tdSecondary}>&#8377;{Number(bill.discount || 0).toFixed(2)}</td><td className="px-4 py-3 font-medium text-emerald-600 dark:text-emerald-400">&#8377;{Number(bill.total || 0).toFixed(2)}</td><td className={tdSecondary}>{bill.created_by || '—'}</td></tr>)}
+            </tbody></table></div>
+          </div>
+        )}
+
+        {reportSections.payments && (
+          <div className={`overflow-hidden rounded-xl border ${isDark ? 'border-slate-700' : 'border-gray-200'}`}><div className={`border-b px-4 py-3 ${isDark ? 'border-slate-700 bg-slate-900' : 'border-gray-200 bg-gray-50'}`}><h3 className={`font-semibold ${isDark ? 'text-slate-200' : 'text-gray-800'}`}>Payment Summary</h3></div><table className="min-w-full divide-y text-sm"><thead className={tableHead}><tr><th className={thCls}>Payment Method</th><th className={thCls}>Bills</th><th className={thCls}>Revenue</th><th className={thCls}>Discount</th></tr></thead><tbody className={`divide-y ${tableBody}`}>
+            {reportData.payments.length === 0 ? <tr><td colSpan={4} className={emptyCell}>No payment data for this period.</td></tr> : reportData.payments.map((payment) => <tr key={payment.payment_mode}><td className={tdPrimary}>{payment.payment_mode}</td><td className={tdSecondary}>{payment.bills}</td><td className="px-4 py-3 font-medium text-emerald-600 dark:text-emerald-400">&#8377;{Number(payment.revenue || 0).toFixed(2)}</td><td className={tdSecondary}>&#8377;{Number(payment.discount || 0).toFixed(2)}</td></tr>)}
+          </tbody></table></div>
         )}
       </div>
     </div>

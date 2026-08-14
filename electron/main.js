@@ -507,7 +507,7 @@ ipcMain.handle('db-get-top-products', async () => {
 })
 
 ipcMain.handle('db-get-report-data', async (event, { reportType, startDate, endDate }) => {
-  if (!['sales', 'products', 'categories', 'stock'].includes(reportType)) {
+  if (!['sales', 'products', 'categories', 'stock', 'billing', 'payments'].includes(reportType)) {
     throw new Error('Unsupported report type')
   }
 
@@ -535,16 +535,53 @@ ipcMain.handle('db-get-report-data', async (event, { reportType, startDate, endD
     }))
   }
 
+  if (reportType === 'billing') {
+    const res = await pool.query(`
+      SELECT i.id, i.created_at, i.customer_name, i.customer_phone, i.payment_mode,
+        i.subtotal, i.discount, i.total, i.created_by, COUNT(ii.id) AS line_items,
+        COALESCE(SUM(ii.quantity), 0) AS items_count
+      FROM invoices i
+      LEFT JOIN invoice_items ii ON ii.invoice_id = i.id
+      WHERE i.created_at >= $1 AND i.created_at <= $2 AND i.status = 'COMPLETED'
+      GROUP BY i.id
+      ORDER BY i.created_at DESC
+    `, [startDate, endDate + ' 23:59:59'])
+    return res.rows.map(row => ({
+      ...row,
+      subtotal: Number(row.subtotal), discount: Number(row.discount), total: Number(row.total),
+      line_items: Number(row.line_items), items_count: Number(row.items_count),
+    }))
+  }
+
+  if (reportType === 'payments') {
+    const res = await pool.query(`
+      SELECT COALESCE(NULLIF(i.payment_mode, ''), 'Unspecified') AS payment_mode,
+        COUNT(*) AS bills, COALESCE(SUM(i.total), 0) AS revenue,
+        COALESCE(SUM(i.discount), 0) AS discount
+      FROM invoices i
+      WHERE i.created_at >= $1 AND i.created_at <= $2 AND i.status = 'COMPLETED'
+      GROUP BY COALESCE(NULLIF(i.payment_mode, ''), 'Unspecified')
+      ORDER BY revenue DESC
+    `, [startDate, endDate + ' 23:59:59'])
+    return res.rows.map(row => ({
+      payment_mode: row.payment_mode, bills: Number(row.bills), revenue: Number(row.revenue), discount: Number(row.discount),
+    }))
+  }
+
   const salesQuery = `
     SELECT DATE(i.created_at) as date,
-      SUM(i.total) as revenue,
-      SUM(i.discount) as total_discount,
+      COALESCE(SUM(i.total), 0) as revenue,
+      COALESCE(SUM(i.discount), 0) as total_discount,
       COUNT(DISTINCT i.id) as invoices_count,
-      COALESCE(SUM(ii.quantity * p.cost_price), 0) as total_cost,
-      SUM(i.total) - COALESCE(SUM(ii.quantity * p.cost_price), 0) as profit
+      COALESCE(SUM(item_cost.total_cost), 0) as total_cost,
+      COALESCE(SUM(i.total), 0) - COALESCE(SUM(item_cost.total_cost), 0) as profit
     FROM invoices i
-    LEFT JOIN invoice_items ii ON ii.invoice_id = i.id
-    LEFT JOIN products p ON ii.product_id = p.id
+    LEFT JOIN (
+      SELECT ii.invoice_id, SUM(ii.quantity * p.cost_price) AS total_cost
+      FROM invoice_items ii
+      JOIN products p ON ii.product_id = p.id
+      GROUP BY ii.invoice_id
+    ) item_cost ON item_cost.invoice_id = i.id
     WHERE i.created_at >= $1 AND i.created_at <= $2 AND i.status = 'COMPLETED'
     GROUP BY DATE(i.created_at)
     ORDER BY DATE(i.created_at) ASC

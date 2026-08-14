@@ -445,7 +445,71 @@ app.get('/api/top-products', asyncHandler(async (req, res) => {
     ...row,
     sold_qty: Number(row.sold_qty),
     revenue: Number(row.revenue),
-  })))
+})))
+}))
+
+app.get('/api/report-data', asyncHandler(async (req, res) => {
+  const { reportType, startDate, endDate } = req.query
+  if (!['sales', 'products', 'categories', 'stock', 'billing', 'payments'].includes(reportType)) {
+    return res.status(400).json({ error: 'Unsupported report type' })
+  }
+  if (!startDate || !endDate) {
+    return res.status(400).json({ error: 'A start date and end date are required' })
+  }
+  const dates = [startDate, `${endDate} 23:59:59`]
+
+  if (reportType === 'stock') {
+    const result = await pool.query(`
+      SELECT p.name AS product_name, COALESCE(c.name, 'Uncategorized') AS category,
+        COALESCE(SUM(CASE WHEN s.type = 'IN' THEN s.quantity ELSE -s.quantity END), 0) AS stock_qty,
+        p.cost_price, p.selling_price,
+        COALESCE(SUM(CASE WHEN s.type = 'IN' THEN s.quantity ELSE -s.quantity END), 0) * p.cost_price AS stock_value
+      FROM products p
+      LEFT JOIN categories c ON c.id = p.category_id
+      LEFT JOIN stock_entries s ON s.product_id = p.id
+      GROUP BY p.id, p.name, c.name, p.cost_price, p.selling_price
+      ORDER BY p.name
+    `)
+    return res.json(result.rows.map(row => ({ ...row, stock_qty: Number(row.stock_qty), cost_price: Number(row.cost_price), selling_price: Number(row.selling_price), stock_value: Number(row.stock_value) })))
+  }
+
+  if (reportType === 'billing') {
+    const result = await pool.query(`
+      SELECT i.id, i.created_at, i.customer_name, i.customer_phone, i.payment_mode, i.subtotal, i.discount, i.total, i.created_by,
+        COUNT(ii.id) AS line_items, COALESCE(SUM(ii.quantity), 0) AS items_count
+      FROM invoices i LEFT JOIN invoice_items ii ON ii.invoice_id = i.id
+      WHERE i.created_at >= $1 AND i.created_at <= $2 AND i.status = 'COMPLETED'
+      GROUP BY i.id ORDER BY i.created_at DESC
+    `, dates)
+    return res.json(result.rows.map(row => ({ ...row, subtotal: Number(row.subtotal), discount: Number(row.discount), total: Number(row.total), line_items: Number(row.line_items), items_count: Number(row.items_count) })))
+  }
+
+  if (reportType === 'payments') {
+    const result = await pool.query(`
+      SELECT COALESCE(NULLIF(payment_mode, ''), 'Unspecified') AS payment_mode, COUNT(*) AS bills,
+        COALESCE(SUM(total), 0) AS revenue, COALESCE(SUM(discount), 0) AS discount
+      FROM invoices WHERE created_at >= $1 AND created_at <= $2 AND status = 'COMPLETED'
+      GROUP BY COALESCE(NULLIF(payment_mode, ''), 'Unspecified') ORDER BY revenue DESC
+    `, dates)
+    return res.json(result.rows.map(row => ({ payment_mode: row.payment_mode, bills: Number(row.bills), revenue: Number(row.revenue), discount: Number(row.discount) })))
+  }
+
+  const queries = {
+    sales: `SELECT DATE(i.created_at) AS date, COALESCE(SUM(i.total), 0) AS revenue, COALESCE(SUM(i.discount), 0) AS total_discount,
+      COUNT(*) AS invoices_count, COALESCE(SUM(cost.total_cost), 0) AS total_cost, COALESCE(SUM(i.total), 0) - COALESCE(SUM(cost.total_cost), 0) AS profit
+      FROM invoices i LEFT JOIN (SELECT ii.invoice_id, SUM(ii.quantity * p.cost_price) AS total_cost FROM invoice_items ii JOIN products p ON p.id = ii.product_id GROUP BY ii.invoice_id) cost ON cost.invoice_id = i.id
+      WHERE i.created_at >= $1 AND i.created_at <= $2 AND i.status = 'COMPLETED' GROUP BY DATE(i.created_at) ORDER BY date`,
+    products: `SELECT p.name AS product_name, COALESCE(c.name, 'Uncategorized') AS category, SUM(ii.quantity) AS qty_sold, COALESCE(SUM(ii.line_total), 0) AS revenue,
+      COALESCE(SUM(ii.quantity * p.cost_price), 0) AS total_cost, COALESCE(SUM(ii.line_total), 0) - COALESCE(SUM(ii.quantity * p.cost_price), 0) AS profit
+      FROM invoice_items ii JOIN products p ON p.id = ii.product_id LEFT JOIN categories c ON c.id = p.category_id JOIN invoices i ON i.id = ii.invoice_id
+      WHERE i.created_at >= $1 AND i.created_at <= $2 AND i.status = 'COMPLETED' GROUP BY p.id, p.name, c.name ORDER BY qty_sold DESC`,
+    categories: `SELECT COALESCE(c.name, 'Uncategorized') AS category, SUM(ii.quantity) AS qty_sold, COALESCE(SUM(ii.line_total), 0) AS revenue,
+      COALESCE(SUM(ii.quantity * p.cost_price), 0) AS total_cost, COALESCE(SUM(ii.line_total), 0) - COALESCE(SUM(ii.quantity * p.cost_price), 0) AS profit, COUNT(DISTINCT i.id) AS bills
+      FROM invoice_items ii JOIN products p ON p.id = ii.product_id LEFT JOIN categories c ON c.id = p.category_id JOIN invoices i ON i.id = ii.invoice_id
+      WHERE i.created_at >= $1 AND i.created_at <= $2 AND i.status = 'COMPLETED' GROUP BY COALESCE(c.name, 'Uncategorized') ORDER BY revenue DESC`,
+  }
+  const result = await pool.query(queries[reportType], dates)
+  res.json(result.rows.map(row => Object.fromEntries(Object.entries(row).map(([key, value]) => ['revenue', 'total_cost', 'profit', 'total_discount'].includes(key) ? [key, Number(value)] : ['qty_sold', 'invoices_count', 'bills'].includes(key) ? [key, Number(value)] : [key, value]))))
 }))
 
 app.get('/api/kpis', asyncHandler(async (req, res) => {

@@ -362,7 +362,7 @@ export default function Settings() {
           <div className={`max-w-2xl ${card}`}>
             <h3 className={`mb-2 text-lg font-semibold ${isDark ? 'text-white' : 'text-gray-900'}`}>Festive Spin the Wheel</h3>
             <p className={`mb-6 text-sm ${isDark ? 'text-slate-400' : 'text-gray-500'}`}>
-              The wheel is shown after checkout only for bills above Rs. 2,000.
+              The wheel is shown after checkout only for bills above ₹2,000.
             </p>
             <form onSubmit={handleSaveFestiveSettings} className="space-y-5">
               <div className={`flex items-center justify-between rounded-xl border p-4 ${isDark ? 'border-slate-700 bg-slate-700/40' : 'border-gray-200 bg-gray-50'}`}>

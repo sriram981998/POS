@@ -478,6 +478,7 @@ const api = (() => {
     }),
     getPriceHistory: async () => fetchJson(`${apiBaseUrl}/api/price-history`),
     getSalesReport: async (dates) => fetchJson(`${apiBaseUrl}/api/sales-report?startDate=${encodeURIComponent(dates.startDate)}&endDate=${encodeURIComponent(dates.endDate)}`),
+    getReportData: async ({ reportType, startDate, endDate }) => fetchJson(`${apiBaseUrl}/api/report-data?reportType=${encodeURIComponent(reportType)}&startDate=${encodeURIComponent(startDate)}&endDate=${encodeURIComponent(endDate)}`),
     getTopProducts: async () => fetchJson(`${apiBaseUrl}/api/top-products`),
     getKpis: async () => fetchJson(`${apiBaseUrl}/api/kpis`),
     getSystemPrinters: async () => {

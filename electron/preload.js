@@ -45,6 +45,7 @@ contextBridge.exposeInMainWorld('api', {
 
   // ---- Reports & Analytics -------------------------------------------
   getSalesReport: (dates) => ipcRenderer.invoke('db-get-sales-report', dates),
+  getReportData: (options) => ipcRenderer.invoke('db-get-report-data', options),
   getTopProducts: () => ipcRenderer.invoke('db-get-top-products'),
   getKpis: () => ipcRenderer.invoke('db-get-kpis'),
 
@@ -58,4 +59,3 @@ contextBridge.exposeInMainWorld('api', {
 window.addEventListener('DOMContentLoaded', () => {
   // No additional preload logic needed for now.
 })
-

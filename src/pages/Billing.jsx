@@ -287,12 +287,12 @@ export default function Billing() {
       '━━━━━━━━━━━━━━━━━━━━',
       '🛒 *ITEMS*',
       ...invoiceSummary.map((item, index) => (
-        `▪️ *${index + 1}. ${item.name}* — Rs. ${Number(item.unit_price).toFixed(2)}\n   Qty: ${item.quantity}  |  *Total: Rs. ${Number(item.line_total).toFixed(2)}*`
+        `▪️ *${index + 1}. ${item.name}* — ₹${Number(item.unit_price).toFixed(2)}\n   Qty: ${item.quantity}  |  *Total: ₹${Number(item.line_total).toFixed(2)}*`
       )),
       '━━━━━━━━━━━━━━━━━━━━',
-      `💰 Subtotal: Rs. ${subtotal.toFixed(2)}`,
-      discountAmount > 0 ? `🏷️ Discount: -Rs. ${discountAmount.toFixed(2)}` : null,
-      `✅ *TOTAL PAID: Rs. ${total.toFixed(2)}*`,
+      `💰 Subtotal: ₹${subtotal.toFixed(2)}`,
+      discountAmount > 0 ? `🏷️ Discount: -₹${discountAmount.toFixed(2)}` : null,
+      `✅ *TOTAL PAID: ₹${total.toFixed(2)}*`,
       '',
       '🙏 Thank you for shopping with us!',
     ].filter(Boolean)
