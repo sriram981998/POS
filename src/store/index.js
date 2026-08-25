@@ -142,7 +142,7 @@ export const useStore = create(devtools((set, get) => ({
   },
   saveSettings: async (settings) => {
     await api.saveSettings(settings)
-    set({ settings })
+    set({ settings: { ...get().settings, ...settings } })
   },
 
   // ---- Discounts ----
