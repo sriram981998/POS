@@ -447,7 +447,7 @@ export default function Settings() {
                           name: r.name || 'Reward', prob: Number(r.prob) || 0, highValue: (Number(r.prob) || 0) < 0.25
                         })));
                         const inject = `<script>window.__WHEEL_ITEMS__=${rewardsJson};window.__WHEEL_HV_THRESHOLD__=${parseInt(festiveWheelHVThreshold) || 0};window.__WHEEL_SPIN_COUNT__=${parseInt(festiveWheelCounter) || 0};<\/script>`;
-                        html = html.replace('</body>', inject + '</body>');
+                        html = html.replace('</head>', inject + '</head>');
                         window.open(URL.createObjectURL(new Blob([html], { type: 'text/html' })), '_blank', 'width=440,height=750');
                       } catch (e) {
                         const apiBase = import.meta.env.VITE_BACKEND_URL || `http://${window.location.hostname}:5174`;

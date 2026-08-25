@@ -260,7 +260,7 @@ export default function Billing() {
               })));
               const hvThreshold = parseInt(settings.festiveWheelHVThreshold) || 0;
               const inject = `<script>window.__WHEEL_ITEMS__=${rewardsJson};window.__WHEEL_HV_THRESHOLD__=${hvThreshold};window.__WHEEL_SPIN_COUNT__=${effectiveSpinCount};<\/script>`;
-              html = html.replace('</body>', inject + '</body>');
+              html = html.replace('</head>', inject + '</head>');
               const blob = new Blob([html], { type: 'text/html' });
               setWheelModalUrl(URL.createObjectURL(blob));
             } catch (e) {
