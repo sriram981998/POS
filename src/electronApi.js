@@ -336,12 +336,16 @@ const api = (() => {
           }
           return Object.values(products).sort((a,b) => b.sold_qty - a.sold_qty).slice(0, 10);
         },
-        getKpis: async () => {
+        getKpis: async (dates) => {
           let revenue = 0;
           let invoicesCount = 0;
           let totalCost = 0;
+          const fromDate = dates && dates.startDate ? new Date(dates.startDate) : new Date(0);
+          const toDate = dates && dates.endDate ? new Date(dates.endDate) : new Date();
+          if (dates && dates.endDate) toDate.setHours(23, 59, 59, 999);
           for (const inv of state.invoices) {
-             if (inv.status === 'COMPLETED') {
+             const invDate = new Date(inv.created_at);
+             if (inv.status === 'COMPLETED' && invDate >= fromDate && invDate <= toDate) {
                 revenue += inv.total;
                 invoicesCount++;
                 if (Array.isArray(inv.items)) {
@@ -480,7 +484,13 @@ const api = (() => {
     getSalesReport: async (dates) => fetchJson(`${apiBaseUrl}/api/sales-report?startDate=${encodeURIComponent(dates.startDate)}&endDate=${encodeURIComponent(dates.endDate)}`),
     getReportData: async ({ reportType, startDate, endDate }) => fetchJson(`${apiBaseUrl}/api/report-data?reportType=${encodeURIComponent(reportType)}&startDate=${encodeURIComponent(startDate)}&endDate=${encodeURIComponent(endDate)}`),
     getTopProducts: async () => fetchJson(`${apiBaseUrl}/api/top-products`),
-    getKpis: async () => fetchJson(`${apiBaseUrl}/api/kpis`),
+    getKpis: async (dates) => {
+      let url = `${apiBaseUrl}/api/kpis`
+      if (dates && dates.startDate && dates.endDate) {
+        url += `?startDate=${encodeURIComponent(dates.startDate)}&endDate=${encodeURIComponent(dates.endDate)}`
+      }
+      return fetchJson(url)
+    },
     getSystemPrinters: async () => {
       // Try IPC first if available
       if (window.api && window.api.getSystemPrinters) {
@@ -545,6 +555,17 @@ const api = (() => {
         document.body.appendChild(frame)
       })
     },
+    getServerInfo: async () => {
+      try {
+        return await fetchJson(`${apiBaseUrl}/api/server-info`)
+      } catch (e) {
+        return {
+          localIp: window.location.hostname || 'localhost',
+          port: 5174,
+          wheelUrl: `http://${window.location.hostname || 'localhost'}:5174/wheel`
+        }
+      }
+    },
     openExternal: async (url) => {
       if (!url || typeof url !== 'string') {
         throw new Error('Invalid URL for external opening')
@@ -555,6 +576,17 @@ const api = (() => {
       }
       window.open(url, '_blank')
       return { success: true }
+    },
+    pasteHtml: async (html) => {
+      const apiBase = import.meta.env?.VITE_BACKEND_URL || `http://${window.location.hostname}:5174`
+      const resp = await fetch(`${apiBase}/api/wheel-host`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/html' },
+        body: html,
+      })
+      if (!resp.ok) throw new Error('Wheel host upload failed')
+      const { url } = await resp.json()
+      return url
     },
   }
 

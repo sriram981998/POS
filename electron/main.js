@@ -675,6 +675,36 @@ ipcMain.handle('open-external', async (event, url) => {
   }
 })
 
+ipcMain.handle('paste-html', async (event, html) => {
+  const https = require('https')
+  const crypto = require('crypto')
+  const boundary = '----WheelBoundary' + crypto.randomBytes(8).toString('hex')
+  const bodyParts = [
+    `--${boundary}\r\nContent-Disposition: form-data; name="reqtype"\r\n\r\nfileupload`,
+    `--${boundary}\r\nContent-Disposition: form-data; name="fileToUpload"; filename="wheel.html"\r\nContent-Type: text/html\r\n\r\n${html}`,
+    `--${boundary}--`
+  ]
+  const body = bodyParts.join('\r\n')
+  return new Promise((resolve, reject) => {
+    const req = https.request('https://catbox.moe/user/api.php', {
+      method: 'POST',
+      headers: {
+        'Content-Type': `multipart/form-data; boundary=${boundary}`,
+        'Content-Length': Buffer.byteLength(body)
+      },
+      timeout: 30000
+    }, (resp) => {
+      let data = ''
+      resp.on('data', chunk => data += chunk)
+      resp.on('end', () => resolve(data.trim()))
+    })
+    req.on('error', reject)
+    req.on('timeout', () => { req.destroy(); reject(new Error('Upload timeout')) })
+    req.write(body)
+    req.end()
+  })
+})
+
 ipcMain.handle('db-get-kpis', async () => {
   const revenueRes = await pool.query("SELECT COALESCE(SUM(total), 0) as total_revenue, COUNT(*) as total_invoices FROM invoices WHERE status = 'COMPLETED'")
   const revenue = revenueRes.rows[0]

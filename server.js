@@ -513,15 +513,24 @@ app.get('/api/report-data', asyncHandler(async (req, res) => {
 }))
 
 app.get('/api/kpis', asyncHandler(async (req, res) => {
-  const revenueRes = await pool.query("SELECT COALESCE(SUM(total), 0) as total_revenue, COUNT(*) as total_invoices FROM invoices WHERE status = 'COMPLETED'")
+  const { startDate, endDate } = req.query;
+  let dateFilterInvoice = "";
+  let dateFilterInvoiceItems = "";
+  let params = [];
+  if (startDate && endDate) {
+    dateFilterInvoice = " AND created_at >= $1 AND created_at <= $2";
+    dateFilterInvoiceItems = " AND i.created_at >= $1 AND i.created_at <= $2";
+    params = [startDate, `${endDate} 23:59:59`];
+  }
+  const revenueRes = await pool.query(`SELECT COALESCE(SUM(total), 0) as total_revenue, COUNT(*) as total_invoices FROM invoices WHERE status = 'COMPLETED'${dateFilterInvoice}`, params)
   const revenue = revenueRes.rows[0]
   const costRes = await pool.query(`
     SELECT COALESCE(SUM(ii.quantity * p.cost_price), 0) as total_cost
     FROM invoice_items ii
     JOIN invoices i ON ii.invoice_id = i.id
     JOIN products p ON ii.product_id = p.id
-    WHERE i.status = 'COMPLETED'
-  `)
+    WHERE i.status = 'COMPLETED'${dateFilterInvoiceItems}
+  `, params)
   const totalCost = Number(costRes.rows[0].total_cost)
   const profit = Number(revenue.total_revenue) - totalCost
   const profitMargin = Number(revenue.total_revenue) ? (profit / Number(revenue.total_revenue)) * 100 : 0
@@ -626,6 +635,83 @@ app.get('/api/system-printers', asyncHandler(async (req, res) => {
 app.post('/api/print-document', asyncHandler(async (req, res) => {
   res.json({ success: true })
 }))
+
+app.get('/api/server-info', (req, res) => {
+  const nets = os.networkInterfaces()
+  let localIp = 'localhost'
+  for (const name of Object.keys(nets)) {
+    for (const net of nets[name]) {
+      // Skip internal and non-IPv4 addresses
+      if (net.family === 'IPv4' && !net.internal) {
+        localIp = net.address
+        break
+      }
+    }
+    if (localIp !== 'localhost') break
+  }
+  res.json({
+    localIp,
+    port,
+    wheelUrl: `http://${localIp}:${port}/wheel`
+  })
+})
+
+app.get('/wheel', (req, res) => {
+  res.sendFile(path.join(__dirname, 'wheel.html'))
+})
+
+// Serve the raw wheel HTML source so the frontend can create a self-contained blob URL
+// with settings embedded — works regardless of network connectivity.
+app.get('/wheel-source', (req, res) => {
+  res.setHeader('Content-Type', 'text/html; charset=utf-8')
+  res.setHeader('Access-Control-Allow-Origin', '*')
+  res.sendFile(path.join(__dirname, 'wheel.html'))
+})
+
+// ── Wheel HTML hosting via catbox.moe ─────────────────────────────────
+// Uploads configured wheel HTML to catbox.moe (public, serves text/html)
+// so any phone on any network can open it via the QR URL.
+const httpModule = { 'https:': require('https'), 'http:': require('http') }
+
+app.post('/api/wheel-host', express.text({ type: 'text/html', limit: '1mb' }), (req, res) => {
+  const html = req.body
+  const boundary = '----WheelBoundary' + crypto.randomBytes(8).toString('hex')
+  const bodyParts = [
+    `--${boundary}\r\nContent-Disposition: form-data; name="reqtype"\r\n\r\nfileupload`,
+    `--${boundary}\r\nContent-Disposition: form-data; name="fileToUpload"; filename="wheel.html"\r\nContent-Type: text/html\r\n\r\n${html}`,
+    `--${boundary}--`
+  ]
+  const body = bodyParts.join('\r\n')
+
+  const proto = httpModule['https:']
+  const uploadReq = proto.request('https://catbox.moe/user/api.php', {
+    method: 'POST',
+    headers: {
+      'Content-Type': `multipart/form-data; boundary=${boundary}`,
+      'Content-Length': Buffer.byteLength(body)
+    },
+    timeout: 15000
+  }, (uploadRes) => {
+    let data = ''
+    uploadRes.on('data', chunk => data += chunk)
+    uploadRes.on('end', () => {
+      const url = data.trim()
+      if (url && url.startsWith('http')) {
+        res.json({ url })
+      } else {
+        console.error('Catbox upload failed:', url, data)
+        res.status(500).json({ error: 'Upload failed' })
+      }
+    })
+  })
+  uploadReq.on('error', (err) => {
+    console.error('Catbox upload error:', err.message)
+    res.status(500).json({ error: 'Upload failed' })
+  })
+  uploadReq.on('timeout', () => { uploadReq.destroy(); res.status(504).json({ error: 'Upload timeout' }) })
+  uploadReq.write(body)
+  uploadReq.end()
+})
 
 app.use((err, req, res, next) => {
   console.error(err)

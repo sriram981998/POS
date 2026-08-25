@@ -1,0 +1,930 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>🎁 Festive Spin the Wheel - Win Exclusive Rewards!</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;900&family=Montserrat:wght@600;700;800;900&display=swap" rel="stylesheet">
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    body {
+      font-family: 'Montserrat', sans-serif;
+      background: radial-gradient(circle at center, #1e1035 0%, #0d0618 100%);
+      color: #fff;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      overflow-x: hidden;
+      padding: 16px 12px;
+      position: relative;
+    }
+
+    /* Ambient background glow & stars */
+    body::before {
+      content: '';
+      position: absolute;
+      top: -20%;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 450px;
+      height: 450px;
+      background: radial-gradient(circle, rgba(234, 179, 8, 0.25) 0%, rgba(168, 85, 247, 0.15) 50%, transparent 70%);
+      filter: blur(40px);
+      z-index: 0;
+      pointer-events: none;
+    }
+
+    .header {
+      text-align: center;
+      z-index: 1;
+      margin-top: 4px;
+      margin-bottom: 8px;
+    }
+
+    .badge-festive {
+      display: inline-block;
+      background: linear-gradient(135deg, #f59e0b, #d97706);
+      color: #000;
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 2px;
+      padding: 4px 14px;
+      border-radius: 20px;
+      margin-bottom: 6px;
+      box-shadow: 0 0 15px rgba(245, 158, 11, 0.5);
+    }
+
+    h1 {
+      font-family: 'Cinzel', serif;
+      font-size: 24px;
+      font-weight: 900;
+      background: linear-gradient(180deg, #fffdf0 0%, #ffd700 50%, #d4af37 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      text-shadow: 0 2px 10px rgba(212, 175, 55, 0.4);
+      letter-spacing: 1px;
+      line-height: 1.2;
+    }
+
+    .subtitle {
+      font-size: 13px;
+      color: #c084fc;
+      margin-top: 4px;
+      font-weight: 600;
+    }
+
+    /* Sound toggle */
+    .sound-toggle {
+      position: absolute;
+      top: 14px;
+      right: 14px;
+      z-index: 20;
+      background: rgba(255, 255, 255, 0.1);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      color: #fef08a;
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      font-size: 16px;
+      backdrop-filter: blur(8px);
+      transition: all 0.2s;
+    }
+    .sound-toggle:active {
+      transform: scale(0.9);
+    }
+
+    /* Wheel Container */
+    .wheel-main-container {
+      position: relative;
+      width: 340px;
+      height: 340px;
+      max-width: 90vw;
+      max-height: 90vw;
+      margin: 10px auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 2;
+    }
+
+    /* Outer glowing casing with light bulbs */
+    .wheel-casing {
+      position: absolute;
+      inset: -14px;
+      border-radius: 50%;
+      background: radial-gradient(circle, #2d1847 0%, #150a24 100%);
+      border: 8px solid #c9933b;
+      box-shadow: 
+        0 0 0 3px #573c09,
+        0 0 35px rgba(234, 179, 8, 0.45),
+        inset 0 0 20px rgba(0, 0, 0, 0.8);
+      z-index: 1;
+    }
+
+    .bulb-lights {
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      pointer-events: none;
+      z-index: 2;
+    }
+
+    .bulb {
+      position: absolute;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #fef08a;
+      box-shadow: 0 0 8px #fef08a, 0 0 14px #eab308;
+      transform: translate(-50%, -50%);
+      transition: all 0.2s ease;
+    }
+
+    .bulb.off {
+      background: #713f12;
+      box-shadow: none;
+    }
+
+    /* Pointer / Flapper */
+    .wheel-pointer-container {
+      position: absolute;
+      top: -24px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 30;
+      filter: drop-shadow(0 6px 8px rgba(0,0,0,0.7));
+    }
+
+    .wheel-pointer {
+      width: 32px;
+      height: 44px;
+      background: linear-gradient(180deg, #ef4444 0%, #b91c1c 60%, #7f1d1d 100%);
+      clip-path: polygon(50% 100%, 0% 15%, 15% 0%, 85% 0%, 100% 15%);
+      border-top: 2px solid #fca5a5;
+      position: relative;
+      transform-origin: 50% 10%;
+      transition: transform 0.08s ease;
+    }
+
+    .wheel-pointer::after {
+      content: '';
+      position: absolute;
+      top: 6px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: radial-gradient(circle, #fef08a 0%, #eab308 100%);
+      box-shadow: 0 0 4px rgba(0,0,0,0.5);
+    }
+
+    /* The rotating canvas */
+    #wheelCanvas {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      z-index: 3;
+      box-shadow: inset 0 0 20px rgba(0,0,0,0.6);
+      transform: rotate(0deg);
+    }
+
+    /* Center Badge */
+    .wheel-center-hub {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      width: 68px;
+      height: 68px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 35%, #fff1a8 0%, #d4af37 40%, #855812 100%);
+      border: 3px solid #fef08a;
+      box-shadow: 0 0 15px rgba(0,0,0,0.8), inset 0 0 8px rgba(255,255,255,0.6);
+      z-index: 10;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+
+    .wheel-center-hub span {
+      font-family: 'Cinzel', serif;
+      font-size: 11px;
+      font-weight: 900;
+      color: #3b2203;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      text-shadow: 0 1px 0 rgba(255,255,255,0.6);
+    }
+
+    .wheel-center-hub .star-icon {
+      font-size: 16px;
+      color: #92400e;
+      line-height: 1;
+      margin-bottom: -1px;
+    }
+
+    /* Controls & Bottom Section */
+    .bottom-section {
+      width: 100%;
+      max-width: 360px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+      z-index: 2;
+      margin-bottom: 8px;
+    }
+
+    .spin-button {
+      position: relative;
+      width: 100%;
+      padding: 16px;
+      border-radius: 40px;
+      border: 2px solid #fef08a;
+      background: linear-gradient(180deg, #f59e0b 0%, #d97706 50%, #b45309 100%);
+      color: #fff;
+      font-family: 'Montserrat', sans-serif;
+      font-size: 18px;
+      font-weight: 900;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      box-shadow: 
+        0 6px 20px rgba(217, 119, 6, 0.6),
+        inset 0 2px 4px rgba(255, 255, 255, 0.4),
+        inset 0 -2px 4px rgba(0, 0, 0, 0.4);
+      cursor: pointer;
+      overflow: hidden;
+      transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    .spin-button::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: -100%;
+      width: 60%;
+      height: 100%;
+      background: linear-gradient(90deg, transparent, rgba(255,255,255,0.4), transparent);
+      transform: skewX(-25deg);
+      animation: shine 2.5s infinite;
+    }
+
+    @keyframes shine {
+      0% { left: -100%; }
+      40% { left: 160%; }
+      100% { left: 160%; }
+    }
+
+    .spin-button:active:not(:disabled) {
+      transform: translateY(3px);
+      box-shadow: 0 2px 10px rgba(217, 119, 6, 0.5);
+    }
+
+    .spin-button:disabled {
+      background: linear-gradient(180deg, #475569 0%, #334155 100%);
+      border-color: #64748b;
+      box-shadow: none;
+      color: #94a3b8;
+      cursor: not-allowed;
+    }
+
+    .instruction-text {
+      font-size: 12px;
+      color: #a855f7;
+      text-align: center;
+      font-weight: 600;
+      letter-spacing: 0.5px;
+    }
+
+    /* Fullscreen Confetti Canvas */
+    #confettiCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      pointer-events: none;
+      z-index: 100;
+    }
+
+    /* Prize Modal Dialog */
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(8, 3, 18, 0.85);
+      backdrop-filter: blur(8px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 200;
+      opacity: 0;
+      visibility: hidden;
+      transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .modal-overlay.active {
+      opacity: 1;
+      visibility: visible;
+    }
+
+    .modal-card {
+      width: 100%;
+      max-width: 340px;
+      background: linear-gradient(180deg, #24143d 0%, #160a2b 100%);
+      border: 3px solid #eab308;
+      border-radius: 24px;
+      padding: 28px 20px 24px;
+      text-align: center;
+      box-shadow: 0 0 50px rgba(234, 179, 8, 0.4);
+      transform: scale(0.7) translateY(30px);
+      transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .modal-overlay.active .modal-card {
+      transform: scale(1) translateY(0);
+    }
+
+    .modal-icon-circle {
+      width: 72px;
+      height: 72px;
+      border-radius: 50%;
+      background: radial-gradient(circle, #fef08a 0%, #eab308 60%, #ca8a04 100%);
+      border: 3px solid #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 34px;
+      margin: 0 auto 16px;
+      box-shadow: 0 0 25px rgba(234, 179, 8, 0.8);
+      animation: bounce 1.2s infinite alternate ease-in-out;
+    }
+
+    @keyframes bounce {
+      from { transform: translateY(0); }
+      to { transform: translateY(-8px); }
+    }
+
+    .modal-title {
+      font-family: 'Cinzel', serif;
+      font-size: 20px;
+      font-weight: 900;
+      color: #fef08a;
+      letter-spacing: 1px;
+      margin-bottom: 6px;
+    }
+
+    .modal-prize-box {
+      background: rgba(234, 179, 8, 0.12);
+      border: 1px dashed rgba(234, 179, 8, 0.6);
+      border-radius: 16px;
+      padding: 14px 10px;
+      margin: 14px 0 20px;
+    }
+
+    .modal-prize-name {
+      font-size: 20px;
+      font-weight: 900;
+      color: #fff;
+      background: linear-gradient(90deg, #fef08a, #ffffff, #fef08a);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      line-height: 1.3;
+    }
+
+    .modal-btn {
+      width: 100%;
+      padding: 14px;
+      border-radius: 30px;
+      border: none;
+      background: linear-gradient(180deg, #22c55e 0%, #16a34a 100%);
+      color: #fff;
+      font-weight: 800;
+      font-size: 15px;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      cursor: pointer;
+      box-shadow: 0 4px 15px rgba(34, 197, 94, 0.5);
+      transition: all 0.2s;
+    }
+
+    .modal-btn:active {
+      transform: scale(0.97);
+    }
+  </style>
+</head>
+<body>
+
+  <button class="sound-toggle" id="soundToggle" title="Toggle Sound">🔊</button>
+
+  <div class="header">
+    <div class="badge-festive">✨ Festive Lucky Draw ✨</div>
+    <h1>SPIN & WIN</h1>
+    <p class="subtitle">Show this reward at billing counter!</p>
+  </div>
+
+  <div class="wheel-main-container">
+    <div class="wheel-casing"></div>
+    <div class="bulb-lights" id="bulbLights"></div>
+    <div class="wheel-pointer-container">
+      <div class="wheel-pointer" id="pointerFlapper"></div>
+    </div>
+    <canvas id="wheelCanvas" width="700" height="700"></canvas>
+    <div class="wheel-center-hub" id="centerHub">
+      <span class="star-icon">★</span>
+      <span>SPIN</span>
+    </div>
+  </div>
+
+  <div class="bottom-section">
+    <button class="spin-button" id="spinBtn">TAP TO SPIN</button>
+    <div class="instruction-text" id="statusText">One lucky spin per eligible invoice!</div>
+  </div>
+
+  <!-- Confetti Canvas -->
+  <canvas id="confettiCanvas"></canvas>
+
+  <!-- Prize Modal -->
+  <div class="modal-overlay" id="prizeModal">
+    <div class="modal-card">
+      <div class="modal-icon-circle">🎁</div>
+      <div class="modal-title">CONGRATULATIONS!</div>
+      <p style="font-size: 12px; color: #cbd5e1;">You unlocked an exclusive festive offer:</p>
+      <div class="modal-prize-box">
+        <div class="modal-prize-name" id="modalPrizeText">10% OFF DISCOUNT</div>
+      </div>
+      <button class="modal-btn" id="claimBtn">CLAIM OFFER</button>
+    </div>
+  </div>
+
+  <script>
+    // -------------------------------------------------------------
+    // Sound Synthesizer (Web Audio API - zero external files)
+    // -------------------------------------------------------------
+    let audioCtx = null;
+    let soundEnabled = true;
+
+    function initAudio() {
+      if (!audioCtx) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      }
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+    }
+
+    function playTickSound() {
+      if (!soundEnabled || !audioCtx) return;
+      try {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(400, audioCtx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(120, audioCtx.currentTime + 0.04);
+        gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.04);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + 0.05);
+      } catch (e) {}
+    }
+
+    function playWinSound() {
+      if (!soundEnabled || !audioCtx) return;
+      try {
+        const notes = [523.25, 659.25, 783.99, 1046.50]; // C5, E5, G5, C6
+        notes.forEach((freq, i) => {
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, audioCtx.currentTime + i * 0.12);
+          gain.gain.setValueAtTime(0.4, audioCtx.currentTime + i * 0.12);
+          gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + i * 0.12 + 0.4);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(audioCtx.currentTime + i * 0.12);
+          osc.stop(audioCtx.currentTime + i * 0.12 + 0.45);
+        });
+      } catch (e) {}
+    }
+
+    document.getElementById('soundToggle').addEventListener('click', () => {
+      soundEnabled = !soundEnabled;
+      document.getElementById('soundToggle').textContent = soundEnabled ? '🔊' : '🔇';
+    });
+
+    // -------------------------------------------------------------
+    // Light Bulbs Around Rim
+    // -------------------------------------------------------------
+    const bulbContainer = document.getElementById('bulbLights');
+    const TOTAL_BULBS = 24;
+    const bulbElements = [];
+
+    function setupBulbs() {
+      bulbContainer.innerHTML = '';
+      const radius = 170; // Half of casing approx
+      for (let i = 0; i < TOTAL_BULBS; i++) {
+        const angle = (i / TOTAL_BULBS) * 2 * Math.PI;
+        const x = 170 + radius * Math.sin(angle);
+        const y = 170 - radius * Math.cos(angle);
+        const b = document.createElement('div');
+        b.className = 'bulb';
+        b.style.left = `${x}px`;
+        b.style.top = `${y}px`;
+        bulbContainer.appendChild(b);
+        bulbElements.push(b);
+      }
+    }
+    setupBulbs();
+
+    let bulbInterval = setInterval(() => {
+      bulbElements.forEach((b, i) => {
+        if (Math.random() > 0.4) {
+          b.classList.toggle('off');
+        }
+      });
+    }, 250);
+
+    // -------------------------------------------------------------
+    // Wheel Setup & Rendering (Canvas)
+    // -------------------------------------------------------------
+    const canvas = document.getElementById('wheelCanvas');
+    const ctx = canvas.getContext('2d');
+    const pointerFlapper = document.getElementById('pointerFlapper');
+
+    // Rich Festive Color Palette
+    const WEDGE_COLORS = [
+      { bg: '#e11d48', text: '#ffffff', border: '#fda4af' }, // Ruby Red
+      { bg: '#059669', text: '#ffffff', border: '#6ee7b7' }, // Emerald
+      { bg: '#7c3aed', text: '#ffffff', border: '#c4b5fd' }, // Royal Violet
+      { bg: '#d97706', text: '#ffffff', border: '#fde68a' }, // Warm Gold
+      { bg: '#0284c7', text: '#ffffff', border: '#7dd3fc' }, // Sky Sapphire
+      { bg: '#db2777', text: '#ffffff', border: '#fbcfe8' }, // Magenta
+      { bg: '#ea580c', text: '#ffffff', border: '#fed7aa' }, // Tangerine
+      { bg: '#4f46e5', text: '#ffffff', border: '#c7d2fe' }  // Indigo
+    ];
+
+    let items = [
+      { name: '10% Discount', prob: 0.35, highValue: false },
+      { name: '₹200 Voucher', prob: 0.25, highValue: false },
+      { name: 'Free Gift', prob: 0.20, highValue: false },
+      { name: '15% Off Next', prob: 0.15, highValue: false },
+      { name: '₹500 Cash Off', prob: 0.05, highValue: true }
+    ];
+
+    let hvThreshold = window.__WHEEL_HV_THRESHOLD__ || 0;
+    let spinCount = window.__WHEEL_SPIN_COUNT__ || 0;
+    let currentAngle = 0;
+    let isSpinning = false;
+
+    async function loadWheelSettings() {
+      try {
+        // If settings were pre-injected (blob URL / offline mode), use them directly
+        if (window.__WHEEL_ITEMS__ && Array.isArray(window.__WHEEL_ITEMS__) && window.__WHEEL_ITEMS__.length >= 2) {
+          items = window.__WHEEL_ITEMS__;
+          hvThreshold = window.__WHEEL_HV_THRESHOLD__ || 0;
+          spinCount = window.__WHEEL_SPIN_COUNT__ || 0;
+          drawWheel();
+          return;
+        }
+
+        const res = await fetch('/api/settings');
+        if (!res.ok) throw new Error('Network error');
+        const settings = await res.json();
+        
+        let loadedRewards = [];
+        if (settings.festiveWheelRewards) {
+          try {
+            const parsed = JSON.parse(settings.festiveWheelRewards);
+            if (Array.isArray(parsed) && parsed.length >= 2) {
+              loadedRewards = parsed;
+            }
+          } catch (e) {
+            // Check pipe separated fallback
+            const lines = settings.festiveWheelRewards.trim().split('\n').filter(Boolean);
+            if (lines.length >= 2) {
+              loadedRewards = lines.map(line => {
+                const parts = line.split('|');
+                return { name: parts[0].trim(), prob: parseFloat(parts[1]) || (1 / lines.length) };
+              });
+            }
+          }
+        }
+
+        if (loadedRewards.length >= 2) {
+          items = loadedRewards;
+        }
+      } catch (err) {
+        console.log('Using default festive rewards:', err.message);
+      }
+      drawWheel();
+    }
+
+    function drawWheel() {
+      const numSegments = items.length;
+      const arc = (2 * Math.PI) / numSegments;
+      const size = canvas.width;
+      const center = size / 2;
+      const radius = center - 16;
+
+      ctx.clearRect(0, 0, size, size);
+
+      items.forEach((item, index) => {
+        const startAngle = index * arc;
+        const endAngle = startAngle + arc;
+        const colorSet = WEDGE_COLORS[index % WEDGE_COLORS.length];
+
+        // Draw Wedge
+        ctx.beginPath();
+        ctx.moveTo(center, center);
+        ctx.arc(center, center, radius, startAngle, endAngle);
+        ctx.closePath();
+
+        // Create Radial gradient for 3D depth
+        const radGrad = ctx.createRadialGradient(center, center, 40, center, center, radius);
+        radGrad.addColorStop(0, colorSet.bg);
+        radGrad.addColorStop(1, adjustColor(colorSet.bg, -35));
+        ctx.fillStyle = radGrad;
+        ctx.fill();
+
+        // Segment Border
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = '#fef08a';
+        ctx.stroke();
+
+        // Draw Wedge Text
+        ctx.save();
+        ctx.translate(center, center);
+        ctx.rotate(startAngle + arc / 2);
+        ctx.textAlign = 'right';
+        ctx.fillStyle = '#ffffff';
+        ctx.shadowColor = 'rgba(0,0,0,0.8)';
+        ctx.shadowBlur = 6;
+        ctx.shadowOffsetX = 2;
+        ctx.shadowOffsetY = 2;
+        
+        const label = item.name || `Reward ${index + 1}`;
+        const fontSize = numSegments > 8 ? 20 : (numSegments > 6 ? 24 : 28);
+        ctx.font = `bold ${fontSize}px Montserrat, sans-serif`;
+        
+        // Wrap or truncate text gracefully
+        const maxTextWidth = radius - 80;
+        ctx.fillText(label, radius - 30, 8, maxTextWidth);
+
+        // High value star badge
+        if (item.highValue) {
+          const hvLocked = hvThreshold > 0 && spinCount < hvThreshold;
+          ctx.font = '20px Montserrat';
+          ctx.fillStyle = hvLocked ? '#9ca3af' : '#fde047';
+          ctx.fillText(hvLocked ? '🔒' : '★', radius - 8, 7);
+        }
+
+        ctx.restore();
+      });
+
+      // Outer gold ring on canvas
+      ctx.beginPath();
+      ctx.arc(center, center, radius, 0, 2 * Math.PI);
+      ctx.lineWidth = 10;
+      ctx.strokeStyle = '#eab308';
+      ctx.stroke();
+    }
+
+    function adjustColor(hex, amount) {
+      let color = hex.replace('#', '');
+      if (color.length === 3) color = color.split('').map(c => c + c).join('');
+      const num = parseInt(color, 16);
+      let r = (num >> 16) + amount;
+      let g = ((num >> 8) & 0x00FF) + amount;
+      let b = (num & 0x0000FF) + amount;
+      r = Math.min(255, Math.max(0, r));
+      g = Math.min(255, Math.max(0, g));
+      b = Math.min(255, Math.max(0, b));
+      return `#${((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1)}`;
+    }
+
+    // -------------------------------------------------------------
+    // Spin Physics & Animation Engine
+    // -------------------------------------------------------------
+    function getWeightedWinnerIndex() {
+      const hvEligible = hvThreshold <= 0 || spinCount >= hvThreshold;
+      const validProbs = items.map((item, i) => {
+        if (!hvEligible && item.highValue) return 0;
+        return Math.max(0, Number(item.prob) || 0);
+      });
+      const totalWeight = validProbs.reduce((a, b) => a + b, 0);
+      
+      let rand = Math.random() * (totalWeight > 0 ? totalWeight : 1);
+      let accumulated = 0;
+      for (let i = 0; i < items.length; i++) {
+        accumulated += (totalWeight > 0 ? validProbs[i] : 1 / items.length);
+        if (rand <= accumulated) {
+          return i;
+        }
+      }
+      return 0;
+    }
+
+    function spin() {
+      if (isSpinning || items.length < 2) return;
+      initAudio();
+
+      isSpinning = true;
+      document.getElementById('spinBtn').disabled = true;
+      document.getElementById('statusText').textContent = "Spinning... Good luck! 🤞";
+
+      const winnerIndex = getWeightedWinnerIndex();
+      const numSegments = items.length;
+      const segmentAngleDeg = 360 / numSegments;
+      
+      // Calculate target angle to align top pointer (270 degrees on canvas) with winner slice
+      // Canvas 0 deg is at 3 o'clock (90 deg from top). Pointer is at 12 o'clock (270 deg / -90 deg).
+      const sliceCenterDeg = (winnerIndex + 0.5) * segmentAngleDeg;
+      const targetBaseAngle = 270 - sliceCenterDeg;
+      
+      // Full revolutions (7 to 10 full turns for dramatic build-up)
+      const fullSpins = 8 * 360;
+      const currentNormalized = currentAngle % 360;
+      const targetAngle = currentAngle + fullSpins + ((targetBaseAngle - currentNormalized + 360) % 360);
+
+      const duration = 5200; // ms
+      const startTime = performance.now();
+      const initialAngle = currentAngle;
+      let lastFlapSegment = Math.floor(currentAngle / segmentAngleDeg);
+
+      // Accelerated blinking during spin
+      clearInterval(bulbInterval);
+      bulbInterval = setInterval(() => {
+        bulbElements.forEach(b => b.classList.toggle('off'));
+      }, 100);
+
+      function animate(now) {
+        const elapsed = now - startTime;
+        const progress = Math.min(1, elapsed / duration);
+        
+        // Quintic-Cubic ease out for realistic heavy wheel inertia
+        const ease = 1 - Math.pow(1 - progress, 4.5);
+        currentAngle = initialAngle + (targetAngle - initialAngle) * ease;
+
+        canvas.style.transform = `rotate(${currentAngle}deg)`;
+
+        // Pointer flap animation & tick sound on each segment
+        const currentSegment = Math.floor(currentAngle / segmentAngleDeg);
+        if (currentSegment !== lastFlapSegment) {
+          lastFlapSegment = currentSegment;
+          pointerFlapper.style.transform = 'rotate(-25deg)';
+          setTimeout(() => { pointerFlapper.style.transform = 'rotate(0deg)'; }, 40);
+          playTickSound();
+        }
+
+        if (progress < 1) {
+          requestAnimationFrame(animate);
+        } else {
+          onSpinComplete(items[winnerIndex]);
+        }
+      }
+
+      requestAnimationFrame(animate);
+    }
+
+    function onSpinComplete(wonPrize) {
+      isSpinning = false;
+      document.getElementById('spinBtn').disabled = false;
+      document.getElementById('statusText').textContent = "🎉 Congratulations! Tap Claim below.";
+
+      // Restore normal bulb blinking
+      clearInterval(bulbInterval);
+      bulbInterval = setInterval(() => {
+        bulbElements.forEach((b, i) => {
+          if (Math.random() > 0.4) b.classList.toggle('off');
+        });
+      }, 250);
+
+      playWinSound();
+      launchConfetti();
+
+      // Show Prize Modal
+      document.getElementById('modalPrizeText').textContent = wonPrize.name;
+      setTimeout(() => {
+        document.getElementById('prizeModal').classList.add('active');
+      }, 400);
+    }
+
+    document.getElementById('spinBtn').addEventListener('click', spin);
+    document.getElementById('centerHub').addEventListener('click', spin);
+    document.getElementById('claimBtn').addEventListener('click', () => {
+      document.getElementById('prizeModal').classList.remove('active');
+      try {
+        if (window.parent && window.parent !== window) {
+          if (typeof window.parent.__closeFestiveWheel === 'function') window.parent.__closeFestiveWheel();
+          else window.parent.postMessage('wheel-claim-done', '*');
+        }
+      } catch (_) {
+        try { window.parent.postMessage('wheel-claim-done', '*'); } catch (_) {}
+      }
+    });
+
+    // -------------------------------------------------------------
+    // Confetti Engine (HTML5 Canvas)
+    // -------------------------------------------------------------
+    const confettiCanvas = document.getElementById('confettiCanvas');
+    const confCtx = confettiCanvas.getContext('2d');
+    let confettiParticles = [];
+    let confettiAnimationId = null;
+
+    function resizeConfetti() {
+      confettiCanvas.width = window.innerWidth;
+      confettiCanvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resizeConfetti);
+    resizeConfetti();
+
+    function launchConfetti() {
+      const colors = ['#f59e0b', '#ec4899', '#3b82f6', '#10b981', '#a855f7', '#ef4444', '#fef08a'];
+      confettiParticles = [];
+      
+      for (let i = 0; i < 120; i++) {
+        confettiParticles.push({
+          x: window.innerWidth / 2,
+          y: window.innerHeight / 2,
+          w: Math.random() * 10 + 6,
+          h: Math.random() * 6 + 4,
+          color: colors[Math.floor(Math.random() * colors.length)],
+          vx: (Math.random() - 0.5) * 16,
+          vy: (Math.random() - 0.7) * 18,
+          rotation: Math.random() * 360,
+          rotSpeed: (Math.random() - 0.5) * 10,
+          gravity: 0.35,
+          opacity: 1
+        });
+      }
+
+      if (confettiAnimationId) cancelAnimationFrame(confettiAnimationId);
+      animateConfetti();
+    }
+
+    function animateConfetti() {
+      confCtx.clearRect(0, 0, confettiCanvas.width, confettiCanvas.height);
+      let alive = false;
+
+      confettiParticles.forEach(p => {
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vy += p.gravity;
+        p.rotation += p.rotSpeed;
+        p.opacity -= 0.006;
+
+        if (p.opacity > 0 && p.y < window.innerHeight + 20) {
+          alive = true;
+          confCtx.save();
+          confCtx.translate(p.x, p.y);
+          confCtx.rotate((p.rotation * Math.PI) / 180);
+          confCtx.globalAlpha = Math.max(0, p.opacity);
+          confCtx.fillStyle = p.color;
+          confCtx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+          confCtx.restore();
+        }
+      });
+
+      if (alive) {
+        confettiAnimationId = requestAnimationFrame(animateConfetti);
+      } else {
+        confCtx.clearRect(0, 0, confettiCanvas.width, confettiCanvas.height);
+      }
+    }
+
+    // Init
+    loadWheelSettings();
+
+    // Show HV eligibility status after load
+    setTimeout(() => {
+      if (hvThreshold > 0 && spinCount < hvThreshold) {
+        const remaining = hvThreshold - spinCount;
+        document.getElementById('statusText').textContent = `High Value rewards unlock in ${remaining} more spin${remaining !== 1 ? 's' : ''}! 🔒`;
+      }
+    }, 100);
+  </script>
+</body>
+</html>

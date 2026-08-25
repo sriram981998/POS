@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { TrendingUp, FileText, Download, Calendar, RefreshCw, WalletCards } from 'lucide-react';
 import { format, subDays, startOfDay } from 'date-fns';
-import api from '../electronApi'
+import api from '../electronApi';
 import { useTheme } from '@mui/material';
+import * as XLSX from 'xlsx-js-style';
 
 export default function Reports() {
   const theme = useTheme();
@@ -45,9 +46,9 @@ export default function Reports() {
     setLoading(true);
     setLoadError('');
     try {
-      const kpiData = await api.getKpis();
-      setKpis((prev) => ({ ...prev, ...kpiData }));
       const { startDate: sd, endDate: ed } = getDateBounds();
+      const kpiData = await api.getKpis({ startDate: sd, endDate: ed });
+      setKpis((prev) => ({ ...prev, ...kpiData }));
       const nextData = { sales: [], products: [], categories: [], stock: [], billing: [], payments: [] };
       const types = Object.keys(reportSections).filter((type) => reportSections[type]);
       const rows = await Promise.all(types.map((reportType) => api.getReportData({ reportType, startDate: sd, endDate: ed })));
@@ -66,19 +67,136 @@ export default function Reports() {
 
   const [exportMessage, setExportMessage] = useState('');
 
-  const exportCSV = async () => {
-    if (!reportData.sales.length) {
-      setExportMessage('No sales rows available to export.')
-      return;
-    }
-
-    const { startDate: sd, endDate: ed } = getDateBounds();
-
+  const exportExcel = async () => {
     try {
-      const result = await api.exportSalesReport({ startDate: sd, endDate: ed, dateRange });
-      if (result.success) {
-        setExportMessage(`Sales report saved to ${result.filePath}`);
+      const { startDate: sd, endDate: ed } = getDateBounds();
+      const wb = XLSX.utils.book_new();
+      const headerStyle = {
+        fill: { fgColor: { rgb: 'FF4F46E5' } },
+        font: { bold: true, color: { rgb: 'FFFFFFFF' }, size: 11 },
+        alignment: { horizontal: 'center', vertical: 'center', wrapText: true },
+        border: { top: { style: 'thin' }, left: { style: 'thin' }, bottom: { style: 'thin' }, right: { style: 'thin' } }
+      };
+      const cellStyle = {
+        border: { top: { style: 'thin' }, left: { style: 'thin' }, bottom: { style: 'thin' }, right: { style: 'thin' } },
+        alignment: { horizontal: 'left', vertical: 'center' }
+      };
+      const numberStyle = {
+        ...cellStyle,
+        alignment: { horizontal: 'right', vertical: 'center' },
+        numFmt: '#,##0.00'
+      };
+      
+      let hasData = false;
+
+      if (reportSections.sales && reportData.sales.length > 0) {
+        hasData = true;
+        const keys = Object.keys(columnVisibility.sales).filter(k => columnVisibility.sales[k]);
+        const header = ["Date", ...keys.map(k => k.replace('_', ' ').toUpperCase())];
+        const rows = reportData.sales.map(row => [
+          row.date,
+          ...keys.map(k => Number(row[k] || 0))
+        ]);
+        const ws = XLSX.utils.aoa_to_sheet([header, ...rows]);
+        ws['!cols'] = [{ wch: 12 }, ...keys.map(() => ({ wch: 14 }))];
+        Object.keys(ws).filter(k => k[0] !== '!').forEach(cell => {
+          const isHeader = cell[1] === '1';
+          ws[cell].s = isHeader ? headerStyle : (cell[0] !== 'A' ? numberStyle : cellStyle);
+        });
+        XLSX.utils.book_append_sheet(wb, ws, "Sales");
       }
+
+      if (reportSections.products && reportData.products.length > 0) {
+        hasData = true;
+        const keys = Object.keys(columnVisibility.products).filter(k => columnVisibility.products[k]);
+        const header = ["Product", ...keys.map(k => k.replace('_', ' ').toUpperCase())];
+        const rows = reportData.products.map(row => [
+          row.product_name,
+          ...keys.map(k => typeof row[k] === 'number' ? row[k] : row[k])
+        ]);
+        const ws = XLSX.utils.aoa_to_sheet([header, ...rows]);
+        ws['!cols'] = [{ wch: 25 }, ...keys.map(() => ({ wch: 14 }))];
+        Object.keys(ws).filter(k => k[0] !== '!').forEach(cell => {
+          const isHeader = cell[1] === '1';
+          ws[cell].s = isHeader ? headerStyle : (cell[0] !== 'A' ? numberStyle : cellStyle);
+        });
+        XLSX.utils.book_append_sheet(wb, ws, "Products");
+      }
+
+      if (reportSections.categories && reportData.categories.length > 0) {
+        hasData = true;
+        const keys = Object.keys(columnVisibility.categories).filter(k => columnVisibility.categories[k]);
+        const header = ["Category", ...keys.map(k => k.replace('_', ' ').toUpperCase())];
+        const rows = reportData.categories.map(row => [
+          row.category,
+          ...keys.map(k => typeof row[k] === 'number' ? row[k] : row[k])
+        ]);
+        const ws = XLSX.utils.aoa_to_sheet([header, ...rows]);
+        ws['!cols'] = [{ wch: 20 }, ...keys.map(() => ({ wch: 14 }))];
+        Object.keys(ws).filter(k => k[0] !== '!').forEach(cell => {
+          const isHeader = cell[1] === '1';
+          ws[cell].s = isHeader ? headerStyle : (cell[0] !== 'A' ? numberStyle : cellStyle);
+        });
+        XLSX.utils.book_append_sheet(wb, ws, "Categories");
+      }
+
+      if (reportSections.stock && reportData.stock.length > 0) {
+        hasData = true;
+        const keys = Object.keys(columnVisibility.stock).filter(k => columnVisibility.stock[k]);
+        const header = ["Product", "Category", ...keys.map(k => k.replace('_', ' ').toUpperCase())];
+        const rows = reportData.stock.map(row => [
+          row.product_name, row.category,
+          ...keys.map(k => typeof row[k] === 'number' ? row[k] : row[k])
+        ]);
+        const ws = XLSX.utils.aoa_to_sheet([header, ...rows]);
+        ws['!cols'] = [{ wch: 25 }, { wch: 15 }, ...keys.map(() => ({ wch: 14 }))];
+        Object.keys(ws).filter(k => k[0] !== '!').forEach(cell => {
+          const isHeader = cell[1] === '1';
+          ws[cell].s = isHeader ? headerStyle : (cell[0] !== 'A' && cell[0] !== 'B' ? numberStyle : cellStyle);
+        });
+        XLSX.utils.book_append_sheet(wb, ws, "Stock");
+      }
+
+      if (reportSections.billing && reportData.billing.length > 0) {
+        hasData = true;
+        const header = ["Bill", "Date", "Customer", "Payment", "Subtotal", "Discount", "Total", "Cashier"];
+        const rows = reportData.billing.map(row => [
+          `#${row.id}`, row.created_at, row.customer_name || 'Walk-in', row.payment_mode || 'Unspecified',
+          Number(row.subtotal || 0), Number(row.discount || 0), Number(row.total || 0), row.created_by || ''
+        ]);
+        const ws = XLSX.utils.aoa_to_sheet([header, ...rows]);
+        ws['!cols'] = [{ wch: 10 }, { wch: 15 }, { wch: 20 }, { wch: 12 }, { wch: 12 }, { wch: 12 }, { wch: 12 }, { wch: 15 }];
+        Object.keys(ws).filter(k => k[0] !== '!').forEach(cell => {
+          const isHeader = cell[1] === '1';
+          const isNumeric = ['E', 'F', 'G'].includes(cell[0]);
+          ws[cell].s = isHeader ? headerStyle : (isNumeric ? numberStyle : cellStyle);
+        });
+        XLSX.utils.book_append_sheet(wb, ws, "Billing Register");
+      }
+
+      if (reportSections.payments && reportData.payments.length > 0) {
+        hasData = true;
+        const header = ["Payment Method", "Bills", "Revenue", "Discount"];
+        const rows = reportData.payments.map(row => [
+          row.payment_mode, row.bills, Number(row.revenue || 0), Number(row.discount || 0)
+        ]);
+        const ws = XLSX.utils.aoa_to_sheet([header, ...rows]);
+        ws['!cols'] = [{ wch: 18 }, { wch: 12 }, { wch: 12 }, { wch: 12 }];
+        Object.keys(ws).filter(k => k[0] !== '!').forEach(cell => {
+          const isHeader = cell[1] === '1';
+          ws[cell].s = isHeader ? headerStyle : (cell[0] !== 'A' ? numberStyle : cellStyle);
+        });
+        XLSX.utils.book_append_sheet(wb, ws, "Payments");
+      }
+
+      if (!hasData) {
+        setExportMessage('No data available to export based on current selections.');
+        return;
+      }
+
+      const filename = `Report_${dateRange === 'custom' ? `${sd}_to_${ed}` : dateRange}_${format(new Date(), 'yyyyMMdd_HHmm')}.xlsx`;
+      XLSX.writeFile(wb, filename);
+      setExportMessage(`Report exported as ${filename}`);
     } catch (err) {
       setExportMessage(err.message || 'Failed to export report.');
     }
@@ -124,8 +242,8 @@ export default function Reports() {
             <button onClick={loadReports} disabled={loading} className={`inline-flex items-center gap-2 rounded-md border px-4 py-2 text-sm font-semibold disabled:opacity-60 ${isDark ? 'border-slate-600 text-slate-200 hover:bg-slate-700' : 'border-gray-300 text-gray-700 hover:bg-gray-50'}`}>
               <RefreshCw size={16} className={loading ? 'animate-spin' : ''} /> {loading ? 'Loading' : 'Refresh'}
             </button>
-            <button onClick={exportCSV} className="inline-flex items-center gap-2 rounded-md bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700">
-              <Download size={16} /> Export CSV
+            <button onClick={exportExcel} className="inline-flex items-center gap-2 rounded-md bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700">
+              <Download size={16} /> Export Excel
             </button>
           </div>
         </div>

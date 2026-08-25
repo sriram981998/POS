@@ -1,7 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { useStore } from '../store';
-import { Save, UserPlus, Download, Upload, Activity, Printer, RefreshCw } from 'lucide-react';
+import { Save, UserPlus, Download, Upload, Activity, Printer, RefreshCw, Plus, Trash2 } from 'lucide-react';
 import api from '../electronApi'
+import {
+  Box, Card, CardContent, Typography, TextField, Button, Switch, Slider,
+  Chip, IconButton, Grid, Divider, LinearProgress, Tooltip, Stack
+} from '@mui/material';
+import { Delete as DeleteIcon, Add as AddIcon, Casino, Campaign, SettingsSuggest, Undo, Preview } from '@mui/icons-material';
 import { useTheme } from '@mui/material';
 
 export default function Settings() {
@@ -26,7 +31,14 @@ export default function Settings() {
   const [loadingPrinters, setLoadingPrinters] = useState(false);
 
   const [festiveWheelEnabled, setFestiveWheelEnabled] = useState(false);
-  const [festiveWheelRewards, setFestiveWheelRewards] = useState('');
+  const [festiveWheelRewards, setFestiveWheelRewards] = useState([]);
+  const [festiveWheelCounter, setFestiveWheelCounter] = useState(0);
+  const [festiveWheelMaxCounter, setFestiveWheelMaxCounter] = useState(100);
+  const [festiveWheelHVThreshold, setFestiveWheelHVThreshold] = useState(0);
+  const [festiveWheelDailyReset, setFestiveWheelDailyReset] = useState(false);
+  const [festiveMinAmount, setFestiveMinAmount] = useState('2000');
+  const [festiveStartDate, setFestiveStartDate] = useState('');
+  const [festiveEndDate, setFestiveEndDate] = useState('');
   const [festiveSaveMsg, setFestiveSaveMsg] = useState('');
 
   // Users & Security
@@ -44,11 +56,40 @@ export default function Settings() {
     setPageSize(settings.pageSize || 'A4');
     setSilentPrint(settings.silentPrint === 'true' || settings.silentPrint === true);
     setFestiveWheelEnabled(settings.festiveWheelEnabled === 'true' || settings.festiveWheelEnabled === true);
+    setFestiveMinAmount(settings.festiveMinAmount || '2000');
+    setFestiveStartDate(settings.festiveStartDate || '');
+    setFestiveEndDate(settings.festiveEndDate || '');
+    setFestiveWheelCounter(parseInt(settings.festiveWheelCounter || '0', 10));
+    setFestiveWheelMaxCounter(parseInt(settings.festiveWheelMaxCounter || '100', 10));
+    setFestiveWheelHVThreshold(parseInt(settings.festiveWheelHVThreshold || '0', 10));
+    setFestiveWheelDailyReset(settings.festiveWheelDailyReset === 'true' || settings.festiveWheelDailyReset === true);
     try {
-      const savedRewards = JSON.parse(settings.festiveWheelRewards || '[]');
-      setFestiveWheelRewards(Array.isArray(savedRewards) ? savedRewards.join(String.fromCharCode(10)) : '');
+      const raw = settings.festiveWheelRewards;
+      let parsed = [];
+      if (raw) {
+        if (Array.isArray(raw)) {
+          parsed = raw;
+        } else {
+          try {
+            parsed = JSON.parse(raw);
+          } catch {
+            const lines = raw.trim().split('\n').filter(l => l.trim());
+            parsed = lines.map(line => {
+              const [name, prob, highValue] = line.split('|').map(s => s.trim());
+              return { name, prob: parseFloat(prob) || 0, highValue: highValue === 'true' };
+            });
+          }
+        }
+      }
+      setFestiveWheelRewards(Array.isArray(parsed) && parsed.length ? parsed : [
+        { name: '10% Discount', prob: 0.35, highValue: false },
+        { name: '₹200 Voucher', prob: 0.25, highValue: false },
+        { name: 'Free Gift', prob: 0.20, highValue: false },
+        { name: '15% Off Next', prob: 0.15, highValue: false },
+        { name: '₹500 Cash Off', prob: 0.05, highValue: true }
+      ]);
     } catch {
-      setFestiveWheelRewards('');
+      setFestiveWheelRewards([]);
     }
     
     if (activeTab === 'users') loadUsers();
@@ -91,21 +132,39 @@ export default function Settings() {
 
   const handleSaveFestiveSettings = async (e) => {
     e.preventDefault();
-    const rewards = festiveWheelRewards
-      .split(String.fromCharCode(10))
-      .map((reward) => reward.trim())
-      .filter(Boolean);
-    if (rewards.length < 2) {
+    if (!Array.isArray(festiveWheelRewards) || festiveWheelRewards.length < 2) {
       setFestiveSaveMsg('Add at least two wheel options.');
       return;
     }
+    // Normalize prob and auto-compute highValue (prob < 0.25 = high value)
+    const rewardsToSave = festiveWheelRewards.map(r => ({
+      name: r.name ? r.name.trim() : 'Reward',
+      prob: Number(r.prob) || 0,
+      highValue: (Number(r.prob) || 0) < 0.25
+    }));
     await saveSettings({
       festiveWheelEnabled: String(festiveWheelEnabled),
-      festiveWheelRewards: JSON.stringify(rewards),
+      festiveMinAmount,
+      festiveStartDate,
+      festiveEndDate,
+      festiveWheelCounter: String(festiveWheelCounter),
+      festiveWheelMaxCounter: String(festiveWheelMaxCounter),
+      festiveWheelHVThreshold: String(festiveWheelHVThreshold),
+      festiveWheelDailyReset: String(festiveWheelDailyReset),
+      festiveWheelLastResetDate: festiveWheelDailyReset ? (settings.festiveWheelLastResetDate || new Date().toISOString().slice(0, 10)) : '',
+      festiveWheelRewards: JSON.stringify(rewardsToSave),
     });
     setFestiveSaveMsg('Festive wheel settings saved.');
     setTimeout(() => setFestiveSaveMsg(''), 3000);
   };
+  
+  const updateReward = (index, field, value) => {
+    const newRewards = [...festiveWheelRewards];
+    newRewards[index] = { ...newRewards[index], [field]: value };
+    setFestiveWheelRewards(newRewards);
+  };
+  const addReward = () => setFestiveWheelRewards([...festiveWheelRewards, { name: '', prob: 0.1 }]);
+  const removeReward = (index) => setFestiveWheelRewards(festiveWheelRewards.filter((_, i) => i !== index));
 
   const handleAddUser = async (e) => {
     e.preventDefault();
@@ -357,47 +416,244 @@ export default function Settings() {
           </div>
         )}
 
-        {/* ── Users ─────────────────────────────────────────────────────────── */}
         {activeTab === 'festive-wheel' && (
-          <div className={`max-w-2xl ${card}`}>
-            <h3 className={`mb-2 text-lg font-semibold ${isDark ? 'text-white' : 'text-gray-900'}`}>Festive Spin the Wheel</h3>
-            <p className={`mb-6 text-sm ${isDark ? 'text-slate-400' : 'text-gray-500'}`}>
-              The wheel is shown after checkout only for bills above ₹2,000.
-            </p>
-            <form onSubmit={handleSaveFestiveSettings} className="space-y-5">
-              <div className={`flex items-center justify-between rounded-xl border p-4 ${isDark ? 'border-slate-700 bg-slate-700/40' : 'border-gray-200 bg-gray-50'}`}>
-                <div>
-                  <div className={`font-medium text-sm ${isDark ? 'text-white' : 'text-gray-900'}`}>Enable festive wheel</div>
-                  <div className={`text-xs mt-1 ${isDark ? 'text-slate-400' : 'text-gray-500'}`}>Turn this off when the promotion is not running.</div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setFestiveWheelEnabled((enabled) => !enabled)}
-                  className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${festiveWheelEnabled ? 'bg-indigo-600' : isDark ? 'bg-slate-600' : 'bg-gray-300'}`}
-                  aria-pressed={festiveWheelEnabled}
-                >
-                  <span className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${festiveWheelEnabled ? 'translate-x-6' : 'translate-x-1'}`} />
-                </button>
-              </div>
-              <div>
-                <label className={label}>Wheel options</label>
-                <textarea
-                  value={festiveWheelRewards}
-                  onChange={(e) => setFestiveWheelRewards(e.target.value)}
-                  className={input}
-                  rows="7"
-                  placeholder="Enter one option per line"
-                />
-                <p className={`mt-1 text-xs ${isDark ? 'text-slate-500' : 'text-gray-500'}`}>Every option has an equal chance. Add at least two options.</p>
-              </div>
-              <div className="flex items-center gap-3">
-                <button type="submit" className="flex items-center gap-2 rounded-md bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700">
-                  <Save size={16} /> Save Festive Settings
-                </button>
-                {festiveSaveMsg && <span className="text-sm text-emerald-600 dark:text-emerald-400">{festiveSaveMsg}</span>}
-              </div>
+          <Box sx={{ maxWidth: 860 }}>
+            {/* Header */}
+            <Card elevation={0} sx={{ border: '1px solid', borderColor: 'divider', mb: 2.5, overflow: 'visible' }}>
+              <CardContent sx={{ py: 2, px: 3, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+                  <Box sx={{ width: 44, height: 44, borderRadius: 2, display: 'flex', alignItems: 'center', justifyContent: 'center', bgcolor: festiveWheelEnabled ? 'primary.light' : 'action.hover', fontSize: 22 }}>
+                    🎡
+                  </Box>
+                  <Box>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                      <Typography variant="h6" fontWeight={700}>Festive Spin the Wheel</Typography>
+                      <Chip label={festiveWheelEnabled ? 'Active' : 'Off'} size="small" color={festiveWheelEnabled ? 'success' : 'default'} variant="outlined" sx={{ fontWeight: 700, fontSize: 10, height: 22, '& .MuiChip-label': { px: 1 } }} />
+                    </Box>
+                    <Typography variant="caption" color="text.secondary">Configure prizes, chances, eligibility, and campaign limits.</Typography>
+                  </Box>
+                </Box>
+                <Stack direction="row" spacing={1.5} alignItems="center">
+                  <Button
+                    variant="outlined"
+                    size="small"
+                    startIcon={<Preview />}
+                    onClick={async () => {
+                      try {
+                        const apiBase = import.meta.env.VITE_BACKEND_URL || `http://${window.location.hostname}:5174`;
+                        const resp = await fetch(`${apiBase}/wheel-source`);
+                        let html = await resp.text();
+                        const rewardsJson = JSON.stringify(festiveWheelRewards.map(r => ({
+                          name: r.name || 'Reward', prob: Number(r.prob) || 0, highValue: (Number(r.prob) || 0) < 0.25
+                        })));
+                        const inject = `<script>window.__WHEEL_ITEMS__=${rewardsJson};window.__WHEEL_HV_THRESHOLD__=${parseInt(festiveWheelHVThreshold) || 0};window.__WHEEL_SPIN_COUNT__=${parseInt(festiveWheelCounter) || 0};<\/script>`;
+                        html = html.replace('</body>', inject + '</body>');
+                        window.open(URL.createObjectURL(new Blob([html], { type: 'text/html' })), '_blank', 'width=440,height=750');
+                      } catch (e) {
+                        const apiBase = import.meta.env.VITE_BACKEND_URL || `http://${window.location.hostname}:5174`;
+                        window.open(`${apiBase}/wheel`, '_blank', 'width=440,height=750');
+                      }
+                    }}
+                  >
+                    Preview
+                  </Button>
+                  <Switch checked={festiveWheelEnabled} onChange={() => setFestiveWheelEnabled(v => !v)} color="primary" />
+                </Stack>
+              </CardContent>
+            </Card>
+
+            <form onSubmit={handleSaveFestiveSettings}>
+              {/* Eligibility */}
+              <Card elevation={0} sx={{ border: '1px solid', borderColor: 'divider', mb: 2.5 }}>
+                <CardContent sx={{ py: 2.5, px: 3 }}>
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
+                    <Campaign fontSize="small" color="action" />
+                    <Typography variant="subtitle2" fontWeight={700}>Eligibility</Typography>
+                  </Box>
+                  <Grid container spacing={2}>
+                    <Grid item xs={12} sm={4}>
+                      <TextField fullWidth size="small" type="number" label="Minimum Invoice (₹)" value={festiveMinAmount} onChange={e => setFestiveMinAmount(e.target.value)} placeholder="2000" inputProps={{ min: 0 }} />
+                    </Grid>
+                    <Grid item xs={12} sm={4}>
+                      <TextField fullWidth size="small" type="date" label="Start Date" value={festiveStartDate} onChange={e => setFestiveStartDate(e.target.value)} InputLabelProps={{ shrink: true }} />
+                    </Grid>
+                    <Grid item xs={12} sm={4}>
+                      <TextField fullWidth size="small" type="date" label="End Date" value={festiveEndDate} onChange={e => setFestiveEndDate(e.target.value)} InputLabelProps={{ shrink: true }} />
+                    </Grid>
+                  </Grid>
+                </CardContent>
+              </Card>
+
+              {/* Wheel Rewards */}
+              <Card elevation={0} sx={{ border: '1px solid', borderColor: 'divider', mb: 2.5 }}>
+                <CardContent sx={{ py: 2.5, px: 3 }}>
+                  <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2 }}>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                      <Casino fontSize="small" color="action" />
+                      <Typography variant="subtitle2" fontWeight={700}>Wheel Rewards &amp; Chances</Typography>
+                    </Box>
+                    <Chip
+                      label={`${Math.round(festiveWheelRewards.reduce((s, r) => s + (Number(r.prob) || 0), 0) * 100)} / 100`}
+                      size="small"
+                      color={Math.abs(festiveWheelRewards.reduce((s, r) => s + (Number(r.prob) || 0), 0) - 1) < 0.011 ? 'success' : 'error'}
+                      sx={{ fontWeight: 700, fontFamily: 'monospace', minWidth: 70 }}
+                    />
+                  </Box>
+
+                  {/* Visual proportion bar */}
+                  <Box sx={{ display: 'flex', height: 10, borderRadius: 5, overflow: 'hidden', mb: 2.5, bgcolor: 'action.hover' }}>
+                    {festiveWheelRewards.map((reward, i) => {
+                      const pct = (Number(reward.prob) || 0) * 100;
+                      const WHEEL_COLORS = ['#e11d48', '#059669', '#7c3aed', '#d97706', '#0284c7', '#db2777', '#ea580c', '#4f46e5'];
+                      return pct > 0 ? (
+                        <Tooltip key={i} title={`${reward.name}: ${pct}%`} arrow placement="top">
+                          <Box sx={{ width: `${pct}%`, bgcolor: WHEEL_COLORS[i % WHEEL_COLORS.length], transition: 'width 0.3s' }} />
+                        </Tooltip>
+                      ) : null;
+                    })}
+                  </Box>
+
+                  <Stack spacing={1.5}>
+                    {festiveWheelRewards.map((reward, index) => {
+                      const isHighVal = (Number(reward.prob) || 0) < 0.25;
+                      const pct = Math.round((Number(reward.prob) || 0) * 100);
+                      const WHEEL_COLORS = ['#e11d48', '#059669', '#7c3aed', '#d97706', '#0284c7', '#db2777', '#ea580c', '#4f46e5'];
+                      const color = WHEEL_COLORS[index % WHEEL_COLORS.length];
+                      return (
+                        <Box key={index} sx={{ display: 'flex', alignItems: 'center', gap: 1.5, p: 1.5, borderRadius: 1.5, border: '1px solid', borderColor: 'divider', transition: 'border-color 0.2s', '&:hover': { borderColor: 'primary.main' } }}>
+                          <Box sx={{ width: 5, height: 36, borderRadius: 3, bgcolor: color, flexShrink: 0 }} />
+                          <TextField
+                            size="small"
+                            value={reward.name || ''}
+                            onChange={(e) => updateReward(index, 'name', e.target.value)}
+                            placeholder="Reward name"
+                            required
+                            sx={{ flex: 1, '& .MuiOutlinedInput-root': { fontSize: 13, fontWeight: 600 }, '& fieldset': { border: 'none' } }}
+                            inputProps={{ style: { padding: '6px 8px' } }}
+                          />
+                          <TextField
+                            size="small"
+                            type="number"
+                            value={pct || ''}
+                            onChange={(e) => updateReward(index, 'prob', Math.min(99, Math.max(1, parseInt(e.target.value) || 0)) / 100)}
+                            required
+                            inputProps={{ min: 1, max: 99, style: { textAlign: 'center', fontWeight: 700, fontSize: 13, padding: '6px 4px' } }}
+                            sx={{ width: 65, '& .MuiOutlinedInput-root': { fontSize: 13 }, '& fieldset': { borderRadius: 1 } }}
+                          />
+                          <Typography variant="caption" color="text.secondary" sx={{ mr: 0.5 }}>%</Typography>
+                          {isHighVal ? (
+                            <Chip label="★ HV" size="small" color="warning" variant="outlined" sx={{ fontWeight: 700, fontSize: 10, height: 24, '& .MuiChip-label': { px: 0.8 } }} />
+                          ) : (
+                            <Chip label="Common" size="small" variant="outlined" sx={{ fontSize: 10, height: 24, color: 'text.secondary', '& .MuiChip-label': { px: 0.8 } }} />
+                          )}
+                          <IconButton size="small" onClick={() => removeReward(index)} sx={{ color: 'error.main', '&:hover': { bgcolor: 'error.light', color: 'error.contrastText' } }}>
+                            <DeleteIcon fontSize="small" />
+                          </IconButton>
+                        </Box>
+                      );
+                    })}
+                  </Stack>
+
+                  <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 2 }}>
+                    <Button size="small" startIcon={<AddIcon />} onClick={addReward} sx={{ fontWeight: 600 }}>
+                      Add Reward
+                    </Button>
+                    <Typography variant="caption" color="text.secondary">
+                      Rewards &lt; 25% chance are automatically <strong>High Value</strong>.
+                    </Typography>
+                  </Box>
+                </CardContent>
+              </Card>
+
+              {/* Campaign Limits */}
+              <Card elevation={0} sx={{ border: '1px solid', borderColor: 'divider', mb: 3 }}>
+                <CardContent sx={{ py: 2.5, px: 3 }}>
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2.5 }}>
+                    <SettingsSuggest fontSize="small" color="action" />
+                    <Typography variant="subtitle2" fontWeight={700}>Campaign Limits</Typography>
+                  </Box>
+                  <Grid container spacing={3}>
+                    {/* Spin Counter */}
+                    <Grid item xs={12} sm={6}>
+                      <Box sx={{ p: 2, borderRadius: 2, border: '1px solid', borderColor: 'divider', bgcolor: 'background.default' }}>
+                        <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 1.5 }}>
+                          <Typography variant="caption" fontWeight={600} color="text.secondary">SPIN COUNTER</Typography>
+                          <Typography variant="caption" fontWeight={700} color="primary.main" sx={{ fontFamily: 'monospace' }}>
+                            {festiveWheelCounter} / {festiveWheelMaxCounter}
+                          </Typography>
+                        </Box>
+                        <Box sx={{ position: 'relative', mb: 2 }}>
+                          {festiveWheelHVThreshold > 0 && festiveWheelMaxCounter > 0 && (
+                            <Box sx={{ position: 'absolute', top: 0, left: `${Math.min(100, (festiveWheelHVThreshold / Math.max(1, festiveWheelMaxCounter)) * 100)}%`, width: 2, height: 8, bgcolor: 'warning.main', zIndex: 1, borderRadius: 1 }} title={`HV eligible after spin ${festiveWheelHVThreshold}`} />
+                          )}
+                          <LinearProgress
+                            variant="determinate"
+                            value={Math.min(100, Math.round((festiveWheelCounter / Math.max(1, festiveWheelMaxCounter)) * 100))}
+                            sx={{ height: 8, borderRadius: 4, bgcolor: 'action.hover', '& .MuiLinearProgress-bar': { borderRadius: 4 } }}
+                          />
+                        </Box>
+                        <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'flex-end' }}>
+                          <TextField size="small" type="number" label="Max Spins" value={festiveWheelMaxCounter} onChange={e => setFestiveWheelMaxCounter(parseInt(e.target.value) || 100)} inputProps={{ min: 1 }} sx={{ flex: 1 }} />
+                          <Tooltip title="Reset counter to 0">
+                            <IconButton size="small" onClick={() => setFestiveWheelCounter(0)} color="error" sx={{ border: '1px solid', borderColor: 'error.light' }}>
+                              <Undo fontSize="small" />
+                            </IconButton>
+                          </Tooltip>
+                        </Box>
+                      </Box>
+                    </Grid>
+
+                    {/* High Value Threshold + Daily Reset */}
+                    <Grid item xs={12} sm={6}>
+                      <Box sx={{ p: 2, borderRadius: 2, border: '1px solid', borderColor: 'divider', bgcolor: 'background.default' }}>
+                        <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 1 }}>
+                          <Typography variant="caption" fontWeight={600} color="text.secondary">HIGH VALUE UNLOCK</Typography>
+                          <Typography variant="caption" color="text.secondary">
+                            after spin {festiveWheelHVThreshold}
+                          </Typography>
+                        </Box>
+                        <Slider
+                          size="small"
+                          value={festiveWheelHVThreshold}
+                          onChange={(_, v) => setFestiveWheelHVThreshold(Math.min(festiveWheelMaxCounter, Math.max(0, v)))}
+                          min={0}
+                          max={festiveWheelMaxCounter}
+                          valueLabelDisplay="auto"
+                          valueLabelFormat={v => v === 0 ? 'Always eligible' : `After spin ${v}`}
+                          sx={{ color: 'warning.main', '& .MuiSlider-thumb': { width: 16, height: 16 }, '& .MuiSlider-track': { border: 'none' } }}
+                        />
+                        <Box sx={{ display: 'flex', justifyContent: 'space-between', mt: -0.5 }}>
+                          <Typography variant="caption" color="text.secondary">0 (always)</Typography>
+                          <Typography variant="caption" color="text.secondary">{festiveWheelMaxCounter}</Typography>
+                        </Box>
+
+                        <Divider sx={{ my: 2 }} />
+
+                        {/* Daily Reset */}
+                        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                          <Box>
+                            <Typography variant="caption" fontWeight={600}>Reset daily</Typography>
+                            <Typography variant="caption" display="block" color="text.secondary" sx={{ fontSize: 11 }}>Counter resets each day</Typography>
+                          </Box>
+                          <Switch size="small" checked={festiveWheelDailyReset} onChange={() => setFestiveWheelDailyReset(v => !v)} color="primary" />
+                        </Box>
+                      </Box>
+                    </Grid>
+                  </Grid>
+                </CardContent>
+              </Card>
+
+              {/* Save */}
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+                <Button type="submit" variant="contained" size="medium" startIcon={<Save />} sx={{ fontWeight: 600, px: 4 }}>
+                  Save Festive Settings
+                </Button>
+                {festiveSaveMsg && (
+                  <Chip icon={<span style={{ width: 6, height: 6, borderRadius: '50%', background: '#22c55e', display: 'inline-block' }} />} label={festiveSaveMsg} size="small" color="success" variant="outlined" sx={{ fontWeight: 600 }} />
+                )}
+              </Box>
             </form>
-          </div>
+          </Box>
         )}
 
         {activeTab === 'users' && (

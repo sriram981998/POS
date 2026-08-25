@@ -3,9 +3,9 @@ import {
   Box, Card, CardContent, Typography, TextField, MenuItem, 
   Button, Table, TableBody, TableCell, TableContainer, 
   TableHead, TableRow, Chip, IconButton, Grid, Divider, Alert, Checkbox, FormControlLabel,
-  Dialog, DialogTitle, DialogContent, DialogActions
+  Dialog
 } from '@mui/material'
-import { Delete as DeleteIcon, ShoppingCart, PointOfSale, Search, AddShoppingCart } from '@mui/icons-material'
+import { Delete as DeleteIcon, ShoppingCart, PointOfSale, Search, AddShoppingCart, Close as CloseIcon } from '@mui/icons-material'
 import { useStore } from '../store'
 import { attachBarcodeListener } from '../barcode/scanner'
 import { getInvoiceModel } from '../printing/templateModel'
@@ -30,7 +30,7 @@ export default function Billing() {
     products, loadProducts,
     cart, addToCart, removeFromCart, updateCartQuantity, checkout, clearCart,
     discounts, loadDiscounts,
-    settings
+    settings, saveSettings
   } = useStore()
 
   const [search, setSearch] = useState('')
@@ -43,9 +43,8 @@ export default function Billing() {
   const [feedback, setFeedback] = useState('Scan a barcode or search for an item to begin billing.')
   const [feedbackSeverity, setFeedbackSeverity] = useState('info')
   const [wheelOpen, setWheelOpen] = useState(false)
-  const [wheelSpinning, setWheelSpinning] = useState(false)
-  const [wheelResult, setWheelResult] = useState('')
-  const [wheelRotation, setWheelRotation] = useState(0)
+  const [wheelModalUrl, setWheelModalUrl] = useState('')
+  const [wheelCounterIncremented, setWheelCounterIncremented] = useState(false)
 
   useEffect(() => {
     loadProducts()
@@ -105,10 +104,22 @@ export default function Billing() {
   const festiveWheelEnabled = settings.festiveWheelEnabled === true || settings.festiveWheelEnabled === 'true'
   const festiveWheelRewards = useMemo(() => {
     try {
-      const rewards = JSON.parse(settings.festiveWheelRewards || '[]')
-      return Array.isArray(rewards) ? rewards.filter((reward) => typeof reward === 'string' && reward.trim()) : []
+      const raw = settings.festiveWheelRewards;
+      if (!raw) return [];
+      if (Array.isArray(raw)) return raw;
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed;
+      const lines = raw.trim().split('\n').filter(l => l.trim());
+      return lines.map(line => {
+        const [name, prob] = line.split('|').map(s => s.trim());
+        return { name, prob: parseFloat(prob) || 0 };
+      });
     } catch {
-      return []
+      const lines = (settings.festiveWheelRewards || '').trim().split('\n').filter(l => l.trim());
+      return lines.map(line => {
+        const [name, prob] = line.split('|').map(s => s.trim());
+        return { name, prob: parseFloat(prob) || 0 };
+      });
     }
   }, [settings.festiveWheelRewards])
 
@@ -209,9 +220,53 @@ export default function Billing() {
         setSendWhatsApp(false)
         
         clearCart()
-        if (festiveWheelEnabled && total > 2000 && festiveWheelRewards.length >= 2) {
-          setWheelResult('')
+        
+        const minAmount = Number(settings.festiveMinAmount) || 2000;
+        let isDateValid = true;
+        if (settings.festiveStartDate) {
+          isDateValid = isDateValid && new Date() >= new Date(settings.festiveStartDate);
+        }
+        if (settings.festiveEndDate) {
+          const endDate = new Date(settings.festiveEndDate);
+          endDate.setHours(23, 59, 59, 999);
+          isDateValid = isDateValid && new Date() <= endDate;
+        }
+
+        if (festiveWheelEnabled && total >= minAmount && festiveWheelRewards.length >= 2 && isDateValid) {
+          // Daily reset: if enabled and today is a new day, reset counter
+          const today = new Date().toISOString().slice(0, 10);
+          let effectiveSpinCount = parseInt(settings.festiveWheelCounter) || 0;
+          if (settings.festiveWheelDailyReset === 'true' || settings.festiveWheelDailyReset === true) {
+            const lastReset = settings.festiveWheelLastResetDate || '';
+            if (lastReset !== today) {
+              effectiveSpinCount = 0;
+              await saveSettings({ festiveWheelCounter: '0', festiveWheelLastResetDate: today });
+            }
+          }
           setWheelOpen(true)
+          setWheelCounterIncremented(false)
+          setTimeout(async () => {
+            try {
+              // Fetch the wheel HTML source and inject current settings inline.
+              // The blob URL is fully self-contained — the wheel plays on the
+              // POS screen itself in a fullscreen kiosk view. No network needed.
+              const apiBase = import.meta.env.VITE_BACKEND_URL || `http://${window.location.hostname}:5174`;
+              const resp = await fetch(`${apiBase}/wheel-source`);
+              let html = await resp.text();
+              const rewardsJson = JSON.stringify(festiveWheelRewards.map(r => ({
+                name: r.name || 'Reward',
+                prob: Number(r.prob) || 0,
+                highValue: (Number(r.prob) || 0) < 0.25
+              })));
+              const hvThreshold = parseInt(settings.festiveWheelHVThreshold) || 0;
+              const inject = `<script>window.__WHEEL_ITEMS__=${rewardsJson};window.__WHEEL_HV_THRESHOLD__=${hvThreshold};window.__WHEEL_SPIN_COUNT__=${effectiveSpinCount};<\/script>`;
+              html = html.replace('</body>', inject + '</body>');
+              const blob = new Blob([html], { type: 'text/html' });
+              setWheelModalUrl(URL.createObjectURL(blob));
+            } catch (e) {
+              console.error('Wheel setup failed:', e);
+            }
+          }, 100);
         }
       }
     } catch (error) {
@@ -219,6 +274,26 @@ export default function Billing() {
       setFeedbackSeverity('error')
     }
   }
+
+  const handleWheelClose = async () => {
+    if (!wheelCounterIncremented) {
+      setWheelCounterIncremented(true);
+      try {
+        const currentCount = parseInt(settings.festiveWheelCounter) || 0;
+        await saveSettings({ festiveWheelCounter: String(currentCount + 1) });
+      } catch (_) {}
+    }
+    setWheelOpen(false);
+  }
+
+  useEffect(() => {
+    window.__closeFestiveWheel = handleWheelClose
+    const onMessage = (e) => {
+      if (e.data === 'wheel-claim-done') handleWheelClose();
+    }
+    window.addEventListener('message', onMessage)
+    return () => window.removeEventListener('message', onMessage)
+  }, [wheelCounterIncremented, settings.festiveWheelCounter])
 
   const handleHoldBill = () => {
     const saved = cart.map((line) => ({
@@ -298,27 +373,6 @@ export default function Billing() {
     ].filter(Boolean)
 
     return lines.join('\n')
-  }
-
-  const spinFestiveWheel = () => {
-    if (wheelSpinning || festiveWheelRewards.length < 2) return
-    const randomValue = window.crypto?.getRandomValues
-      ? window.crypto.getRandomValues(new Uint32Array(1))[0] / 4294967296
-      : Math.random()
-    const selectedIndex = Math.floor(randomValue * festiveWheelRewards.length)
-    const segmentAngle = 360 / festiveWheelRewards.length
-    // The pointer is at 12 o'clock. Rotate the selected slice's midpoint to it,
-    // while always adding full turns so every spin visibly completes.
-    const selectedMidpoint = (selectedIndex + 0.5) * segmentAngle
-    const minimumFullTurns = Math.ceil((wheelRotation + selectedMidpoint) / 360) + 5
-    const targetRotation = minimumFullTurns * 360 - selectedMidpoint
-    setWheelSpinning(true)
-    setWheelResult('')
-    setWheelRotation(targetRotation)
-    setTimeout(() => {
-      setWheelResult(festiveWheelRewards[selectedIndex])
-      setWheelSpinning(false)
-    }, 3800)
   }
 
   return (
@@ -570,57 +624,38 @@ export default function Billing() {
           </Card>
         </Grid>
       </Grid>
-      <Dialog open={wheelOpen} onClose={() => !wheelSpinning && setWheelOpen(false)} maxWidth="xs" fullWidth>
-        <DialogTitle sx={{ textAlign: 'center', fontWeight: 700 }}>Festive Spin the Wheel</DialogTitle>
-        <DialogContent>
-          <Typography align="center" color="text.secondary" sx={{ mb: 2 }}>
-            Your bill qualified for our festive offer!
-          </Typography>
-          <Box sx={{ position: 'relative', width: 260, height: 260, mx: 'auto', mb: 3 }}>
-            <Box sx={{ position: 'absolute', top: -12, left: '50%', transform: 'translateX(-50%)', zIndex: 1, width: 0, height: 0, borderLeft: '14px solid transparent', borderRight: '14px solid transparent', borderTop: '28px solid #1f2937' }} />
-            <Box
-              sx={{
-                width: '100%', height: '100%', borderRadius: '50%', border: '6px solid', borderColor: 'primary.dark',
-                background: `conic-gradient(${festiveWheelRewards.map((_, index) => `${['#f97316', '#facc15', '#22c55e', '#06b6d4', '#8b5cf6', '#ec4899'][index % 6]} ${(index * 100) / festiveWheelRewards.length}% ${((index + 1) * 100) / festiveWheelRewards.length}%`).join(', ')})`,
-                transform: `rotate(${wheelRotation}deg)`, transition: wheelSpinning ? 'transform 3.8s cubic-bezier(.12,.8,.2,1)' : 'none',
-              }}
-            >
-              {festiveWheelRewards.map((reward, index) => {
-                const angle = ((index + 0.5) * 2 * Math.PI) / festiveWheelRewards.length
-                return (
-                  <Typography
-                    key={`${reward}-${index}`}
-                    sx={{
-                      position: 'absolute', left: `${50 + 31 * Math.sin(angle)}%`, top: `${50 - 31 * Math.cos(angle)}%`,
-                      width: 62, transform: `translate(-50%, -50%) rotate(${-wheelRotation}deg)`,
-                      transition: wheelSpinning ? 'transform 3.8s cubic-bezier(.12,.8,.2,1)' : 'none',
-                      color: '#fff', fontSize: 10, lineHeight: 1.1, fontWeight: 700, textAlign: 'center',
-                      textShadow: '0 1px 2px rgba(0,0,0,.65)', overflow: 'hidden', display: '-webkit-box',
-                      WebkitLineClamp: 3, WebkitBoxOrient: 'vertical',
-                    }}
-                  >
-                    {reward}
-                  </Typography>
-                )
-              })}
-            </Box>
-            <Box sx={{ position: 'absolute', inset: '38%', borderRadius: '50%', bgcolor: 'background.paper', display: 'grid', placeItems: 'center', fontWeight: 700, textAlign: 'center', fontSize: 12, px: 1 }}>
-              {wheelSpinning ? 'Spinning...' : 'SPIN'}
-            </Box>
-          </Box>
-          {wheelResult ? (
-            <Alert severity="success" sx={{ textAlign: 'center' }}>You won: {wheelResult}</Alert>
+      <Dialog open={wheelOpen} onClose={handleWheelClose} fullScreen PaperProps={{ sx: { bgcolor: '#0f172a' } }}>
+        <Box sx={{ position: 'relative', width: '100%', height: '100%', overflow: 'hidden' }}>
+          {wheelModalUrl ? (
+            <iframe
+              src={wheelModalUrl}
+              title="Festive Spin the Wheel"
+              allow="autoplay"
+              style={{ width: '100%', height: '100%', border: 'none', display: 'block' }}
+            />
           ) : (
-            <Typography variant="body2" align="center" color="text.secondary">Tap spin to reveal your festive reward.</Typography>
+            <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 2 }}>
+              <Typography variant="h5" sx={{ color: '#fff', fontWeight: 700 }}>🎁 Festive Spin the Wheel</Typography>
+              <Typography color="#94a3b8">Loading wheel…</Typography>
+            </Box>
           )}
-        </DialogContent>
-        <DialogActions sx={{ justifyContent: 'center', pb: 3 }}>
-          {wheelResult ? (
-            <Button variant="contained" onClick={() => setWheelOpen(false)}>Done</Button>
-          ) : (
-            <Button variant="contained" size="large" onClick={spinFestiveWheel} disabled={wheelSpinning}>Spin the Wheel</Button>
-          )}
-        </DialogActions>
+          <IconButton
+            aria-label="Close wheel"
+            onClick={handleWheelClose}
+            size="large"
+            sx={{
+              position: 'absolute',
+              top: 10,
+              left: 10,
+              color: '#fff',
+              bgcolor: 'rgba(15,23,42,0.55)',
+              border: '1px solid rgba(255,255,255,0.25)',
+              '&:hover': { bgcolor: 'rgba(15,23,42,0.8)' },
+            }}
+          >
+            <CloseIcon />
+          </IconButton>
+        </Box>
       </Dialog>
     </Box>
   )
