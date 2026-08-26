@@ -9,6 +9,7 @@ import { Delete as DeleteIcon, ShoppingCart, PointOfSale, Search, AddShoppingCar
 import { useStore } from '../store'
 import { attachBarcodeListener } from '../barcode/scanner'
 import { getInvoiceModel } from '../printing/templateModel'
+import { renderWhatsappMessage } from '../printing/templates'
 import { printInvoiceNormal } from '../printing/normalPrinterDriver'
 import { printInvoiceThermal } from '../printing/thermalPrinterDriver'
 import api from '../electronApi'
@@ -346,33 +347,17 @@ export default function Billing() {
   }
 
   const createFormattedWhatsAppMessage = (invoiceSummary, invoiceId) => {
-    const invoiceNo = `${settings.invoicePrefix || 'INV-'}${String(invoiceId).padStart(4, '0')}`
-    const lines = [
-      `🛍️ *${settings.shopName || 'Your Shop'}*`,
-      settings.shopAddress ? `📍 ${settings.shopAddress}` : null,
-      settings.shopPhone ? `☎️ ${settings.shopPhone}` : null,
-      '━━━━━━━━━━━━━━━━━━━━',
-      '🧾 *TAX INVOICE*',
-      `🔖 Invoice No: ${invoiceNo}`,
-      `📅 ${new Date().toLocaleString('en-IN')}`,
-      `💳 Payment: ${paymentMode.toUpperCase()}`,
-      '',
-      `👤 ${customerName || 'Walk-in Customer'}`,
-      customerPhone ? `📱 ${customerPhone}` : null,
-      '━━━━━━━━━━━━━━━━━━━━',
-      '🛒 *ITEMS*',
-      ...invoiceSummary.map((item, index) => (
-        `▪️ *${index + 1}. ${item.name}* — ₹${Number(item.unit_price).toFixed(2)}\n   Qty: ${item.quantity}  |  *Total: ₹${Number(item.line_total).toFixed(2)}*`
-      )),
-      '━━━━━━━━━━━━━━━━━━━━',
-      `💰 Subtotal: ₹${subtotal.toFixed(2)}`,
-      discountAmount > 0 ? `🏷️ Discount: -₹${discountAmount.toFixed(2)}` : null,
-      `✅ *TOTAL PAID: ₹${total.toFixed(2)}*`,
-      '',
-      '🙏 Thank you for shopping with us!',
-    ].filter(Boolean)
-
-    return lines.join('\n')
+    const invoiceModel = getInvoiceModel({
+      id: invoiceId,
+      customerName,
+      customerPhone,
+      discount: discountAmount,
+      items: invoiceSummary,
+      subtotal,
+      total,
+      payment_mode: paymentMode,
+    }, settings)
+    return renderWhatsappMessage(invoiceModel, settings.whatsappTemplate)
   }
 
   return (

@@ -7,6 +7,38 @@ import {
   Chip, IconButton, Grid, Divider, LinearProgress, Tooltip, Stack
 } from '@mui/material';
 import { Delete as DeleteIcon, Add as AddIcon, Casino, Campaign, SettingsSuggest, Undo, Preview } from '@mui/icons-material';
+import { DEFAULT_NORMAL_TEMPLATE, DEFAULT_THERMAL_TEMPLATE, DEFAULT_WHATSAPP_TEMPLATE } from '../printing/templates';
+
+// Preset variables available inside print & WhatsApp templates
+const TEMPLATE_VARIABLES = [
+  { tag: '{{shopName}}', desc: 'Shop name from the Shop Profile tab' },
+  { tag: '{{shopAddress}}', desc: 'Shop address' },
+  { tag: '{{shopPhone}}', desc: 'Shop phone number' },
+  { tag: '{{gstin}}', desc: 'GSTIN (empty when not set in Shop Profile)' },
+  { tag: '{{invoiceNo}}', desc: 'Full invoice number, e.g. INV-0042' },
+  { tag: '{{date}}', desc: 'Bill date and time' },
+  { tag: '{{customerName}}', desc: 'Customer name ("Walk-in" when none)' },
+  { tag: '{{customerPhone}}', desc: 'Customer phone (empty when none)' },
+  { tag: '{{cashier}}', desc: 'Logged-in user who created the bill' },
+  { tag: '{{subtotal}}', desc: 'Amount before discount' },
+  { tag: '{{discount}}', desc: 'Discount amount' },
+  { tag: '{{total}}', desc: 'Final payable amount' },
+  { tag: '{{paymentMode}}', desc: 'Payment method — cash / card / upi' },
+  { tag: '{{paymentModeUpper}}', desc: 'Payment method in CAPITALS — CASH / CARD / UPI' },
+];
+
+const TEMPLATE_BLOCKS = [
+  { tag: '{{#items}} … {{/items}}', desc: 'Repeats everything inside it once per billed item' },
+  { tag: '{{name}}', desc: 'Inside items — item name' },
+  { tag: '{{qty}}', desc: 'Inside items — quantity sold' },
+  { tag: '{{price}}', desc: 'Inside items — unit price' },
+  { tag: '{{total}}', desc: 'Inside items — line total (qty × price)' },
+  { tag: '{{itemIndex}}', desc: 'Inside items — serial number 1, 2, 3…' },
+  { tag: '{{#if hasDiscount}} … {{/if}}', desc: 'Shown only when a discount was applied' },
+  { tag: '{{#if customerPhone}} … {{/if}}', desc: 'Shown only when the customer gave a phone number' },
+  { tag: '{{#if gstin}} … {{/if}}', desc: 'Shown only when GSTIN is set' },
+  { tag: '{{#if isRealCustomer}} … {{/if}}', desc: 'Shown only for named customers (not Walk-in)' },
+];
 import { useTheme } from '@mui/material';
 
 export default function Settings() {
@@ -45,6 +77,12 @@ export default function Settings() {
   const [users, setUsers] = useState([]);
   const [activityLog, setActivityLog] = useState([]);
 
+  // Template editors
+  const [normalTemplate, setNormalTemplate] = useState('');
+  const [thermalTemplate, setThermalTemplate] = useState('');
+  const [whatsappTemplate, setWhatsappTemplate] = useState('');
+  const [templatesMsg, setTemplatesMsg] = useState('');
+
   useEffect(() => {
     setShopName(settings.shopName || '');
     setShopAddress(settings.shopAddress || '');
@@ -63,6 +101,9 @@ export default function Settings() {
     setFestiveWheelMaxCounter(parseInt(settings.festiveWheelMaxCounter || '100', 10));
     setFestiveWheelHVThreshold(parseInt(settings.festiveWheelHVThreshold || '0', 10));
     setFestiveWheelDailyReset(settings.festiveWheelDailyReset === 'true' || settings.festiveWheelDailyReset === true);
+    setNormalTemplate(settings.invoiceTemplateHtml || DEFAULT_NORMAL_TEMPLATE);
+    setThermalTemplate(settings.thermalTemplateHtml || DEFAULT_THERMAL_TEMPLATE);
+    setWhatsappTemplate(settings.whatsappTemplate || DEFAULT_WHATSAPP_TEMPLATE);
     try {
       const raw = settings.festiveWheelRewards;
       let parsed = [];
@@ -249,6 +290,23 @@ export default function Settings() {
     }
   };
 
+  const handleSaveTemplates = async (e) => {
+    e.preventDefault();
+    try {
+      // Store nothing custom when the editor matches the built-in default,
+      // so future improvements to defaults keep applying.
+      const effective = (value, fallback) => (!value.trim() || value.trim() === String(fallback).trim() ? '' : value);
+      await saveSettings({
+        invoiceTemplateHtml: effective(normalTemplate, DEFAULT_NORMAL_TEMPLATE),
+        thermalTemplateHtml: effective(thermalTemplate, DEFAULT_THERMAL_TEMPLATE),
+        whatsappTemplate: effective(whatsappTemplate, DEFAULT_WHATSAPP_TEMPLATE),
+      });
+      setTemplatesMsg('Templates saved. They will be used from the next print or WhatsApp message.');
+    } catch (err) {
+      setTemplatesMsg(err.message || 'Failed to save templates.');
+    }
+  };
+
   // Theme-aware class helpers
   const card = `rounded-xl border p-6 shadow-sm ${isDark ? 'border-slate-700 bg-slate-800' : 'border-gray-200 bg-white'}`;
   const label = `mb-1 block text-sm font-medium ${isDark ? 'text-slate-300' : 'text-gray-700'}`;
@@ -276,7 +334,7 @@ export default function Settings() {
         { value: 'Letter', label: 'Letter (8.5 × 11 in)' },
       ];
 
-  const tabs = ['shop', 'printing', 'festive-wheel', 'users', 'activity', 'backup'];
+  const tabs = ['shop', 'printing', 'templates', 'festive-wheel', 'users', 'activity', 'backup'];
 
   return (
     <div className="space-y-6 flex flex-col h-full">
@@ -328,6 +386,125 @@ export default function Settings() {
               </div>
             </form>
           </div>
+        )}
+
+        {/* ── Templates ─────────────────────────────────────────────────────── */}
+        {activeTab === 'templates' && (
+          <form onSubmit={handleSaveTemplates} className="max-w-4xl space-y-6">
+            <div className={card}>
+              <h3 className={`text-lg font-semibold ${isDark ? 'text-white' : 'text-gray-900'}`}>Print &amp; Message Templates</h3>
+              <p className={`mt-1 text-sm ${isDark ? 'text-slate-400' : 'text-gray-500'}`}>
+                Templates are plain text — <strong>no HTML needed</strong>. Each editor shows the template
+                currently in use; edit it like a document and press Save. Formatting rules:
+              </p>
+              <ul className={`mt-2 list-disc pl-5 text-xs space-y-0.5 ${isDark ? 'text-slate-400' : 'text-gray-500'}`}>
+                <li><code>== Text</code> — centred heading (use for the shop name line)</li>
+                <li><code>--</code> on its own line — divider rule</li>
+                <li><code>**text**</code> — bold (print templates only)</li>
+                <li>Blank line — vertical spacing · Emojis can be typed anywhere</li>
+                <li>“Use default” reloads the built-in template; saving an unchanged default keeps it built-in.</li>
+              </ul>
+            </div>
+
+            {/* Preset variables reference */}
+            <div className={card}>
+              <h4 className={`mb-1 font-semibold ${isDark ? 'text-white' : 'text-gray-900'}`}>📋 Preset Variables</h4>
+              <p className={`mb-3 text-xs ${isDark ? 'text-slate-400' : 'text-gray-500'}`}>
+                Type these exactly where you want the value to appear. Works in all three templates.
+              </p>
+              <div className="grid gap-x-8 gap-y-1 sm:grid-cols-2">
+                {TEMPLATE_VARIABLES.map((v) => (
+                  <div key={v.tag} className="flex gap-2 text-xs">
+                    <code className={`shrink-0 font-mono ${isDark ? 'text-indigo-300' : 'text-indigo-600'}`}>{v.tag}</code>
+                    <span className={isDark ? 'text-slate-400' : 'text-gray-500'}>— {v.desc}</span>
+                  </div>
+                ))}
+              </div>
+              <h5 className={`mb-1 mt-4 text-xs font-bold uppercase tracking-wide ${isDark ? 'text-slate-300' : 'text-gray-600'}`}>Item loop &amp; conditional blocks</h5>
+              <div className="grid gap-x-8 gap-y-1 sm:grid-cols-2">
+                {TEMPLATE_BLOCKS.map((b) => (
+                  <div key={b.tag} className="flex gap-2 text-xs">
+                    <code className={`shrink-0 font-mono ${isDark ? 'text-emerald-300' : 'text-emerald-700'}`}>{b.tag}</code>
+                    <span className={isDark ? 'text-slate-400' : 'text-gray-500'}>— {b.desc}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Normal print */}
+            <div className={card}>
+              <div className="flex items-center justify-between mb-2">
+                <h4 className={`font-semibold ${isDark ? 'text-white' : 'text-gray-900'}`}>🖨️ Normal Printer Invoice (A4/A5/Letter)</h4>
+                <button type="button" onClick={() => setNormalTemplate(DEFAULT_NORMAL_TEMPLATE)} className="text-xs font-semibold text-indigo-600 hover:underline dark:text-indigo-400">
+                  Use default
+                </button>
+              </div>
+              <p className={`mb-3 text-xs ${isDark ? 'text-slate-400' : 'text-gray-500'}`}>
+                Just type lines as they should appear on the bill. Use the rules and variables above.
+                Test with one bill after saving.
+              </p>
+              <textarea
+                value={normalTemplate}
+                onChange={(e) => setNormalTemplate(e.target.value)}
+                rows={16}
+                spellCheck={false}
+                placeholder="Edit the invoice template above."
+                className={`${input} font-mono text-xs`}
+              />
+            </div>
+
+            {/* Thermal print */}
+            <div className={card}>
+              <div className="flex items-center justify-between mb-2">
+                <h4 className={`font-semibold ${isDark ? 'text-white' : 'text-gray-900'}`}>🧾 Thermal Receipt (58mm/80mm)</h4>
+                <button type="button" onClick={() => setThermalTemplate(DEFAULT_THERMAL_TEMPLATE)} className="text-xs font-semibold text-indigo-600 hover:underline dark:text-indigo-400">
+                  Use default
+                </button>
+              </div>
+              <p className={`mb-3 text-xs ${isDark ? 'text-slate-400' : 'text-gray-500'}`}>
+                Same rules as above. Keep lines short so nothing is cut off by the paper width.
+                Paper width is handled automatically from your Printing tab page-size setting.
+              </p>
+              <textarea
+                value={thermalTemplate}
+                onChange={(e) => setThermalTemplate(e.target.value)}
+                rows={16}
+                spellCheck={false}
+                placeholder="Edit the receipt template above."
+                className={`${input} font-mono text-xs`}
+              />
+            </div>
+
+            {/* WhatsApp */}
+            <div className={card}>
+              <div className="flex items-center justify-between mb-2">
+                <h4 className={`font-semibold ${isDark ? 'text-white' : 'text-gray-900'}`}>💬 WhatsApp Invoice Message</h4>
+                <button type="button" onClick={() => setWhatsappTemplate(DEFAULT_WHATSAPP_TEMPLATE)} className="text-xs font-semibold text-indigo-600 hover:underline dark:text-indigo-400">
+                  Use default
+                </button>
+              </div>
+              <p className={`mb-3 text-xs ${isDark ? 'text-slate-400' : 'text-gray-500'}`}>
+                Plain message sent to the customer. Type emojis directly — add, remove or replace them freely.
+                WhatsApp styling: <code>*bold*</code>, <code>_italic_</code>, <code>~strikethrough~</code>.
+                Sent only when “Send invoice to WhatsApp” is ticked at billing.
+              </p>
+              <textarea
+                value={whatsappTemplate}
+                onChange={(e) => setWhatsappTemplate(e.target.value)}
+                rows={14}
+                spellCheck={false}
+                placeholder="Edit the message template above."
+                className={`${input} text-sm`}
+              />
+            </div>
+
+            <div className="flex items-center gap-3 pb-4">
+              <button type="submit" className="flex items-center gap-2 rounded-md bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700">
+                <Save size={16} /> Save Templates
+              </button>
+              {templatesMsg && <span className={`text-sm ${/fail|error/i.test(templatesMsg) ? 'text-red-600 dark:text-red-400' : 'text-emerald-600 dark:text-emerald-400'}`}>{templatesMsg}</span>}
+            </div>
+          </form>
         )}
 
         {/* ── Printing Settings ─────────────────────────────────────────────── */}
