@@ -7,6 +7,7 @@ const os = require('os')
 
 // Load the shared pg pool instance
 const pool = require('../src/db') // resolves to src/db/index.js
+const { readSqliteBackup, isSqliteBuffer } = require('../src/sqliteExport')
 
 function createWindow() {
   const win = new BrowserWindow({
@@ -291,6 +292,85 @@ ipcMain.handle('db-verify-password', async (event, { username, password }) => {
   const user = res.rows[0]
   if (!user) throw new Error('Invalid username or password')
   return user
+})
+
+ipcMain.handle('db-reset-user-pin', async (event, { userId, adminUsername, adminPassword, newPin }) => {
+  if (!userId || !adminUsername || !adminPassword || !newPin) {
+    throw new Error('Admin username, admin password, and new PIN are required')
+  }
+  if (!/^\d{4,8}$/.test(String(newPin))) throw new Error('New PIN must be 4 to 8 digits')
+  const adminRes = await pool.query(
+    "SELECT id FROM users WHERE name = $1 AND pin_hash = $2 AND role = 'Admin'",
+    [adminUsername, hashPin(adminPassword)]
+  )
+  if (adminRes.rows.length === 0) throw new Error('Admin authentication failed')
+  const updated = await pool.query(
+    'UPDATE users SET pin_hash = $1 WHERE id = $2 RETURNING id, name, role, created_at',
+    [hashPin(newPin), Number(userId)]
+  )
+  if (updated.rows.length === 0) throw new Error('User not found')
+  return updated.rows[0]
+})
+
+ipcMain.handle('db-import-database', async (event, payload) => {
+  let backup
+  try {
+    const buf = typeof payload === 'string' ? Buffer.from(payload, 'utf8') : Buffer.from(payload)
+    if (isSqliteBuffer(buf)) {
+      backup = await readSqliteBackup(buf)
+    } else {
+      backup = JSON.parse(buf.toString('utf8'))
+    }
+  } catch (e) {
+    throw new Error(e.message?.includes('Unrecognized') || e.message?.includes('SQLITE')
+      ? e.message
+      : 'Backup file is not a valid .sqlite or .json backup')
+  }
+  const insertOrder = [
+    'categories',
+    'products',
+    'stock_entries',
+    'price_history',
+    'invoices',
+    'invoice_items',
+    'users',
+    'activity_log',
+    'discounts',
+    'settings',
+  ]
+  const identRe = /^[a-zA-Z_][a-zA-Z0-9_]*$/
+  const client = await pool.connect()
+  try {
+    await client.query('BEGIN')
+    await client.query(`TRUNCATE ${insertOrder.join(', ')} RESTART IDENTITY CASCADE`)
+    for (const table of insertOrder) {
+      const rows = Array.isArray(backup[table]) ? backup[table] : []
+      for (const row of rows) {
+        const keys = Object.keys(row).filter((k) => identRe.test(k))
+        if (!keys.length) continue
+        const placeholders = keys.map((_, i) => `$${i + 1}`).join(', ')
+        const values = keys.map((k) => row[k])
+        await client.query(
+          `INSERT INTO ${table} (${keys.map((k) => `"${k}"`).join(', ')}) VALUES (${placeholders})`,
+          values
+        )
+      }
+      if (table !== 'settings') {
+        try {
+          await client.query(
+            `SELECT setval(pg_get_serial_sequence('${table}', 'id'), COALESCE((SELECT MAX(id) FROM ${table}), 0) + 1, false)`
+          )
+        } catch (e) { /* ignore non-serial tables */ }
+      }
+    }
+    await client.query('COMMIT')
+    return { success: true }
+  } catch (error) {
+    await client.query('ROLLBACK')
+    throw error
+  } finally {
+    client.release()
+  }
 })
 
 ipcMain.handle('db-log-activity', async (event, { userId, userName, action, details }) => {

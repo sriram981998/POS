@@ -30,6 +30,8 @@ contextBridge.exposeInMainWorld('api', {
   logActivity: (data) => ipcRenderer.invoke('db-log-activity', data),
   getActivityLog: () => ipcRenderer.invoke('db-get-activity-log'),
   exportDatabase: () => ipcRenderer.invoke('db-export-database'),
+  importDatabase: (jsonText) => ipcRenderer.invoke('db-import-database', jsonText),
+  resetUserPin: (data) => ipcRenderer.invoke('db-reset-user-pin', data),
   exportSalesReport: (params) => ipcRenderer.invoke('db-export-sales-report', params),
 
   // ---- Settings ------------------------------------------------------

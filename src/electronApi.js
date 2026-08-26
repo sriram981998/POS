@@ -443,7 +443,50 @@ const api = (() => {
       body: JSON.stringify(data),
     }),
     getActivityLog: async () => fetchJson(`${apiBaseUrl}/api/activity-log`),
-    exportDatabase: async () => fetchJson(`${apiBaseUrl}/api/export-database?format=json`),
+    exportDatabase: async () => {
+      const resp = await fetch(`${apiBaseUrl}/api/export-database`)
+      if (!resp.ok) {
+        const body = await resp.json().catch(() => ({}))
+        throw new Error(body.error || `Export failed (${resp.status})`)
+      }
+      const blob = await resp.blob()
+      const filename = `pos-backup-${new Date().toISOString().replace(/[:.]/g, '-')}.sqlite`
+      const downloadUrl = URL.createObjectURL(blob)
+      const anchor = document.createElement('a')
+      anchor.href = downloadUrl
+      anchor.download = filename
+      document.body.appendChild(anchor)
+      anchor.click()
+      anchor.remove()
+      URL.revokeObjectURL(downloadUrl)
+      return { success: true, filePath: filename }
+    },
+    importDatabase: async (payload) => {
+      if (window.api && window.api.importDatabase) return window.api.importDatabase(payload)
+      let body
+      const headers = {}
+      if (payload instanceof ArrayBuffer || payload instanceof Uint8Array || ArrayBuffer.isView(payload)) {
+        body = payload instanceof Uint8Array ? payload : new Uint8Array(payload)
+        headers['Content-Type'] = 'application/octet-stream'
+      } else {
+        body = typeof payload === 'string' ? payload : JSON.stringify(payload)
+        headers['Content-Type'] = 'application/json'
+      }
+      return fetchJson(`${apiBaseUrl}/api/import-database`, {
+        method: 'POST',
+        headers,
+        body,
+      })
+    },
+    resetUserPin: async ({ userId, adminUsername, adminPassword, newPin }) => {
+      if (window.api && window.api.resetUserPin) {
+        return window.api.resetUserPin({ userId, adminUsername, adminPassword, newPin })
+      }
+      return fetchJson(`${apiBaseUrl}/api/users/${userId}/reset-pin`, {
+        method: 'POST',
+        body: JSON.stringify({ adminUsername, adminPassword, newPin }),
+      })
+    },
     exportSalesReport: async (params) => {
       const url = `${apiBaseUrl}/api/export-sales-report?startDate=${encodeURIComponent(params.startDate)}&endDate=${encodeURIComponent(params.endDate)}&dateRange=${encodeURIComponent(params.dateRange)}`
       const res = await fetch(url)

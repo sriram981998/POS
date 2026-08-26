@@ -5,7 +5,7 @@ const { Pool } = require('pg')
 const crypto = require('crypto')
 const fs = require('fs')
 const os = require('os')
-const { buildSqliteBuffer } = require('./src/sqliteExport')
+const { buildSqliteBuffer, readSqliteBackup, isSqliteBuffer } = require('./src/sqliteExport')
 
 // Reuse the pool and initialization in `src/db` so schema gets created
 const pool = require('./src/db')
@@ -589,6 +589,106 @@ app.get('/api/export-database', asyncHandler(async (req, res) => {
     try { fs.unlinkSync(tmpPath) } catch (e) {}
     if (err) throw err
   })
+}))
+
+// Shared restore logic used by both HTTP endpoint and Electron IPC
+async function restoreDatabaseFromBackup(backup) {
+  if (!backup || typeof backup !== 'object' || Array.isArray(backup)) {
+    throw new Error('Invalid backup payload')
+  }
+  // Insert order respects foreign keys.
+  const insertOrder = [
+    'categories',
+    'products',
+    'stock_entries',
+    'price_history',
+    'invoices',
+    'invoice_items',
+    'users',
+    'activity_log',
+    'discounts',
+    'settings',
+  ]
+  const identRe = /^[a-zA-Z_][a-zA-Z0-9_]*$/
+
+  const client = await pool.connect()
+  try {
+    await client.query('BEGIN')
+    await client.query(`TRUNCATE ${insertOrder.join(', ')} RESTART IDENTITY CASCADE`)
+    for (const table of insertOrder) {
+      const rows = Array.isArray(backup[table]) ? backup[table] : []
+      for (const row of rows) {
+        const keys = Object.keys(row).filter((k) => identRe.test(k))
+        if (!keys.length) continue
+        const placeholders = keys.map((_, i) => `$${i + 1}`).join(', ')
+        const values = keys.map((k) => row[k])
+        await client.query(
+          `INSERT INTO ${table} (${keys.map((k) => `"${k}"`).join(', ')}) VALUES (${placeholders})`,
+          values
+        )
+      }
+      // Keep SERIAL sequences in sync with restored ids (settings PK is "key")
+      if (table !== 'settings') {
+        try {
+          await client.query(
+            `SELECT setval(pg_get_serial_sequence('${table}', 'id'), COALESCE((SELECT MAX(id) FROM ${table}), 0) + 1, false)`
+          )
+        } catch (e) { /* table without serial id — ignore */ }
+      }
+    }
+    await client.query('COMMIT')
+    return { success: true }
+  } catch (error) {
+    await client.query('ROLLBACK')
+    throw error
+  } finally {
+    client.release()
+  }
+}
+
+// Accepts either a .sqlite backup (binary upload) or a legacy .json backup.
+// express.raw handles the binary case; the global JSON parser handles JSON uploads.
+app.post('/api/import-database', express.raw({ type: () => true, limit: '100mb' }), asyncHandler(async (req, res) => {
+  let backup = req.body
+  if (Buffer.isBuffer(req.body)) {
+    if (isSqliteBuffer(req.body)) {
+      backup = await readSqliteBackup(req.body)
+    } else {
+      try {
+        backup = JSON.parse(req.body.toString('utf8'))
+      } catch (e) {
+        return res.status(400).json({ error: 'Unrecognized backup file — expected .sqlite or .json' })
+      }
+    }
+  }
+  const result = await restoreDatabaseFromBackup(backup)
+  res.json(result)
+}))
+
+// ── Admin-only PIN reset ───────────────────────────────────────────────
+app.post('/api/users/:id/reset-pin', asyncHandler(async (req, res) => {
+  const { adminUsername, adminPassword, newPin } = req.body || {}
+  if (!adminUsername || !adminPassword || !newPin) {
+    return res.status(400).json({ error: 'Admin username, admin password, and new PIN are required' })
+  }
+  if (!/^\d{4,8}$/.test(String(newPin))) {
+    return res.status(400).json({ error: 'New PIN must be 4 to 8 digits' })
+  }
+  const adminRes = await pool.query(
+    "SELECT id FROM users WHERE name = $1 AND pin_hash = $2 AND role = 'Admin'",
+    [adminUsername, hashPin(adminPassword)]
+  )
+  if (adminRes.rows.length === 0) {
+    return res.status(403).json({ error: 'Admin authentication failed' })
+  }
+  const updated = await pool.query(
+    'UPDATE users SET pin_hash = $1 WHERE id = $2 RETURNING id, name, role, created_at',
+    [hashPin(newPin), Number(req.params.id)]
+  )
+  if (updated.rows.length === 0) {
+    return res.status(404).json({ error: 'User not found' })
+  }
+  res.json(updated.rows[0])
 }))
 
 app.get('/api/export-sales-report', asyncHandler(async (req, res) => {

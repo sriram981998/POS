@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useStore } from '../store';
-import { Save, UserPlus, Download, Upload, Activity, Printer, RefreshCw, Plus, Trash2 } from 'lucide-react';
+import { Save, UserPlus, Download, Upload, Activity, Printer, RefreshCw, Plus, Trash2, KeyRound } from 'lucide-react';
 import api from '../electronApi'
 import {
   Box, Card, CardContent, Typography, TextField, Button, Switch, Slider,
@@ -10,7 +10,7 @@ import { Delete as DeleteIcon, Add as AddIcon, Casino, Campaign, SettingsSuggest
 import { useTheme } from '@mui/material';
 
 export default function Settings() {
-  const { settings, saveSettings } = useStore();
+  const { settings, saveSettings, currentUser, loadProducts, loadDiscounts, loadSettings } = useStore();
   const theme = useTheme();
   const isDark = theme.palette.mode === 'dark';
   const [activeTab, setActiveTab] = useState('shop');
@@ -115,6 +115,18 @@ export default function Settings() {
   const [newUserRole, setNewUserRole] = useState('Cashier');
   const [newUserPassword, setNewUserPassword] = useState('');
   const [exportMessage, setExportMessage] = useState('');
+
+  // Restore (backup) state
+  const restoreFileRef = useRef(null);
+  const [restoring, setRestoring] = useState(false);
+
+  // PIN reset state
+  const [resetTarget, setResetTarget] = useState(null);
+  const [resetAdminUsername, setResetAdminUsername] = useState('');
+  const [resetAdminPassword, setResetAdminPassword] = useState('');
+  const [resetNewPin, setResetNewPin] = useState('');
+  const [resetError, setResetError] = useState('');
+  const isAdmin = currentUser?.role === 'Admin';
   const [printSaveMsg, setPrintSaveMsg] = useState('');
 
   const handleSaveShopSettings = async (e) => {
@@ -187,6 +199,53 @@ export default function Settings() {
       }
     } catch (err) {
       setExportMessage(err.message || 'Export failed.')
+    }
+  };
+
+  const handleRestoreClick = () => restoreFileRef.current?.click();
+
+  const handleRestoreFile = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!window.confirm('Restoring will OVERWRITE all current data with the backup. This cannot be undone. Continue?')) return;
+    setRestoring(true);
+    setExportMessage('');
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      await api.importDatabase(bytes);
+      setExportMessage('Database restored successfully. Reloading data…');
+      await Promise.all([loadProducts?.(), loadDiscounts?.(), loadSettings?.()]);
+      setExportMessage('Database restored successfully.');
+    } catch (err) {
+      setExportMessage(err.message || 'Restore failed.')
+    } finally {
+      setRestoring(false);
+    }
+  };
+
+  const openResetPin = (user) => {
+    setResetTarget(user);
+    setResetAdminUsername(currentUser?.name || '');
+    setResetAdminPassword('');
+    setResetNewPin('');
+    setResetError('');
+  };
+
+  const handleResetPin = async (e) => {
+    e.preventDefault();
+    setResetError('');
+    try {
+      await api.resetUserPin({
+        userId: resetTarget.id,
+        adminUsername: resetAdminUsername.trim(),
+        adminPassword: resetAdminPassword,
+        newPin: resetNewPin.trim(),
+      });
+      setExportMessage(`PIN reset for ${resetTarget.name}.`);
+      setResetTarget(null);
+    } catch (err) {
+      setResetError(err.message || 'Failed to reset PIN.');
     }
   };
 
@@ -674,11 +733,12 @@ export default function Settings() {
                         <th className={`px-4 py-3 text-left font-medium ${isDark ? 'text-slate-300' : 'text-gray-700'}`}>Name</th>
                         <th className={`px-4 py-3 text-left font-medium ${isDark ? 'text-slate-300' : 'text-gray-700'}`}>Role</th>
                         <th className={`px-4 py-3 text-left font-medium ${isDark ? 'text-slate-300' : 'text-gray-700'}`}>Created At</th>
+                        {isAdmin && <th className={`px-4 py-3 text-right font-medium ${isDark ? 'text-slate-300' : 'text-gray-700'}`}>Actions</th>}
                       </tr>
                     </thead>
                     <tbody className={`divide-y ${isDark ? 'divide-slate-700' : 'divide-gray-200'}`}>
                       {users.length === 0 ? (
-                        <tr><td colSpan="3" className={`p-4 text-center ${isDark ? 'text-slate-500' : 'text-gray-500'}`}>No users found.</td></tr>
+                        <tr><td colSpan={isAdmin ? 4 : 3} className={`p-4 text-center ${isDark ? 'text-slate-500' : 'text-gray-500'}`}>No users found.</td></tr>
                       ) : users.map(u => (
                         <tr key={u.id} className={isDark ? 'hover:bg-slate-700/50' : 'hover:bg-gray-50'}>
                           <td className={`px-4 py-3 font-medium ${isDark ? 'text-white' : 'text-gray-900'}`}>{u.name}</td>
@@ -688,6 +748,16 @@ export default function Settings() {
                             </span>
                           </td>
                           <td className={`px-4 py-3 ${isDark ? 'text-slate-400' : 'text-gray-500'}`}>{new Date(u.created_at).toLocaleString()}</td>
+                          {isAdmin && (
+                            <td className="px-4 py-3 text-right">
+                              <button
+                                onClick={() => openResetPin(u)}
+                                className="inline-flex items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50 px-2 py-1 text-xs font-semibold text-indigo-600 hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-900/30 dark:text-indigo-300 dark:hover:bg-indigo-900/60"
+                              >
+                                <KeyRound size={13} /> Reset PIN
+                              </button>
+                            </td>
+                          )}
                         </tr>
                       ))}
                     </tbody>
@@ -760,7 +830,7 @@ export default function Settings() {
           <div className="max-w-2xl space-y-6">
             <div className={card}>
               <h3 className={`mb-2 text-lg font-semibold ${isDark ? 'text-white' : 'text-gray-900'}`}>Backup Database</h3>
-              <p className={`mb-4 text-sm ${isDark ? 'text-slate-400' : 'text-gray-500'}`}>Export current store data to a JSON backup file.</p>
+              <p className={`mb-4 text-sm ${isDark ? 'text-slate-400' : 'text-gray-500'}`}>Export current store data to a single <code>.sqlite</code> database file — safe to copy, email or keep offline.</p>
               <button onClick={handleExportDatabase} className="flex items-center gap-2 rounded-md bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700">
                 <Download size={16} /> Export Backup
               </button>
@@ -769,11 +839,67 @@ export default function Settings() {
             
             <div className={card}>
               <h3 className="mb-2 text-lg font-semibold text-red-600 dark:text-red-400">Restore Database</h3>
-              <p className={`mb-4 text-sm ${isDark ? 'text-slate-400' : 'text-gray-500'}`}>Upload a <code>.json</code> backup file to overwrite current data. This action cannot be undone.</p>
-              <button className="flex items-center gap-2 rounded-md border border-red-200 bg-red-50 px-4 py-2 text-sm font-semibold text-red-600 hover:bg-red-100 dark:border-red-800 dark:bg-red-900/20 dark:text-red-400 dark:hover:bg-red-900/40">
-                <Upload size={16} /> Select Backup File
+              <p className={`mb-4 text-sm ${isDark ? 'text-slate-400' : 'text-gray-500'}`}>Upload a <code>.sqlite</code> backup file (legacy <code>.json</code> also accepted) to overwrite current data. This action cannot be undone.</p>
+              <input ref={restoreFileRef} type="file" accept=".sqlite,.db,.json,application/x-sqlite3,application/json" className="hidden" onChange={handleRestoreFile} />
+              <button
+                onClick={handleRestoreClick}
+                disabled={restoring}
+                className="flex items-center gap-2 rounded-md border border-red-200 bg-red-50 px-4 py-2 text-sm font-semibold text-red-600 hover:bg-red-100 disabled:opacity-50 dark:border-red-800 dark:bg-red-900/20 dark:text-red-400 dark:hover:bg-red-900/40"
+              >
+                <Upload size={16} /> {restoring ? 'Restoring…' : 'Select Backup File'}
               </button>
+              {exportMessage && <p className={`mt-3 text-sm ${/fail|invalid|error/i.test(exportMessage) ? 'text-red-600 dark:text-red-400' : 'text-emerald-600 dark:text-emerald-400'}`}>{exportMessage}</p>}
             </div>
+          </div>
+        )}
+
+        {/* ── Reset PIN Modal ─────────────────────────────────────────────── */}
+        {resetTarget && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={() => setResetTarget(null)}>
+            <form
+              onSubmit={handleResetPin}
+              onClick={(e) => e.stopPropagation()}
+              className={`w-full max-w-md space-y-4 rounded-xl border p-6 shadow-xl ${isDark ? 'border-slate-700 bg-slate-800' : 'border-gray-200 bg-white'}`}
+            >
+              <div>
+                <h3 className={`text-lg font-semibold ${isDark ? 'text-white' : 'text-gray-900'}`}>
+                  Reset PIN — {resetTarget.name}
+                </h3>
+                <p className={`mt-1 text-sm ${isDark ? 'text-slate-400' : 'text-gray-500'}`}>
+                  Confirm your admin password and choose a new 4–8 digit PIN.
+                </p>
+              </div>
+              <div>
+                <label className={label}>Admin Username</label>
+                <input value={resetAdminUsername} onChange={(e) => setResetAdminUsername(e.target.value)} className={input} required />
+              </div>
+              <div>
+                <label className={label}>Admin Password</label>
+                <input type="password" value={resetAdminPassword} onChange={(e) => setResetAdminPassword(e.target.value)} className={input} placeholder="Your admin password" required />
+              </div>
+              <div>
+                <label className={label}>New PIN</label>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  value={resetNewPin}
+                  onChange={(e) => setResetNewPin(e.target.value.replace(/\D/g, '').slice(0, 8))}
+                  className={input}
+                  placeholder="4–8 digits"
+                  pattern="\d{4,8}"
+                  required
+                />
+              </div>
+              {resetError && <p className="text-sm text-red-600 dark:text-red-400">{resetError}</p>}
+              <div className="flex justify-end gap-3 pt-1">
+                <button type="button" onClick={() => setResetTarget(null)} className={`rounded-md border px-4 py-2 text-sm font-semibold ${isDark ? 'border-slate-600 text-slate-300 hover:bg-slate-700' : 'border-gray-300 text-gray-700 hover:bg-gray-100'}`}>
+                  Cancel
+                </button>
+                <button type="submit" className="flex items-center gap-2 rounded-md bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700">
+                  <KeyRound size={15} /> Reset PIN
+                </button>
+              </div>
+            </form>
           </div>
         )}
       </div>
